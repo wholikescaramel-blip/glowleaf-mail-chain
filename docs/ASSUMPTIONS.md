@@ -1,0 +1,64 @@
+# Assumptions
+
+Where the brief was ambiguous, the safest interpretation was chosen and is recorded here.
+
+## Open item
+- **Grader input format is unknown** (TODO in section 8 of the brief). `POST /api/run` accepts JSON
+  (`creators[]`, `invitations[]`, or `xlsxBase64`, plus optional `replies[]`). All format knowledge is isolated in
+  `lib/adapters/runInput.ts`; change only that file once the real format is known.
+- On validation failure `/api/run` returns **HTTP 422** (malformed JSON / body: 400), with `emails: []`.
+  The manager rejection email is returned separately as `rejectionEmail`.
+
+## Roster
+- Required columns: Creators = ID, Name, Email, Niche, Standard fee, Maximum approved fee.
+  Invitations = Invite ID, Creator, Campaign, Product, Deliverables, Posting deadline, Manager email.
+- Header matching ignores case, spaces and punctuation, with aliases (`Invite ID`/`invite_id`/`InviteID`, ...).
+- Fees: any number >= 0 (negative or non-numeric rejected). Zero is allowed because the brief only rejects negatives.
+- Creator and invite IDs are matched case-insensitively; a creator with a bad email blocks the whole upload even if no
+  invitation references them (the brief says "a creator has no email").
+- Excel date cells are rendered as `YYYY-MM-DD`.
+- Row numbers in errors are spreadsheet rows (header = row 1).
+- Summary goes to the first invitation's manager email (one summary per run).
+
+## State machine
+- "Brief" never mentions exclusivity or ad reuse, so any such ask is out-of-brief and escalates.
+- A creator **question** the system cannot answer is escalated (we never answer from an LLM).
+- A creator who names exactly the fee already on the table is treated as a clear yes to that fee.
+- Asking for less than standard: the offer is restated at standard and needs a clear yes. We never go below it.
+- "Yes, but 15k" is a counter, not an acceptance.
+- "Sounds good" when our last message stated no single fee (e.g. after the clarification, which states none) is **not** a
+  deal: we send one `confirm fee` email stating the fee and wait for a clear yes.
+- Opt-out after a finished invitation sets `do_not_contact` and keeps the outcome (CONFIRMED stays CONFIRMED).
+- DECLINED after R3/R10: R3 sends the required polite no; R10 (unclear twice) sends nothing.
+- Reminders go only to creators who have never replied. Silent after the reminder at 90 min -> NO_RESPONSE.
+  At 105 min force-close: no reply -> NO_RESPONSE, waiting on a clarification -> DECLINED, replied but never
+  confirmed a fee -> NO_RESPONSE. ESCALATED is terminal immediately (the manager now owns it).
+
+## Outbound guard
+- The "currency amount above max_fee" check applies to **creator-facing** emails. Escalations to the manager
+  legitimately quote the creator's over-max ask verbatim, so they are exempt from that one rule (but not from the
+  subject and once-only rules).
+- The guard reads every number in the body after removing dates, times and IDs, in any notation (`20k`, `₹20,000`,
+  `Rs 20000`, `20000/-`, `1.5 lakh`). Roster text such as a campaign name containing a number larger than the creator's
+  max fee would block that invite (fail-closed).
+
+## Test mode
+- `replies[]` are consumed per invitation in order, all at t=0, on a virtual clock; silence then runs through the
+  45/90/105-minute timers instantly. Offline runs use a keyword classifier (`lib/classify/heuristic.ts`) when no
+  `GEMINI_API_KEY` is set; Gemini replaces it in step 6.
+
+## Live flow (step 8)
+- Postgres access goes through Drizzle. Tests run the same code and the generated migration (`drizzle/`) on PGlite, a real
+  Postgres engine in-process. The Neon WebSocket pool is used in production and has **not** been run against a live Neon
+  database from here.
+- Extra columns beyond the brief: `invitations.last_stated_fee`, `has_replied`, `closing_sent`, `invite_sent`, `position`,
+  `niche`; `messages.processed_at/attempts/next_attempt_at`. `next_action_at` is not stored: the tick derives what is
+  due from `runs.created_at` each time.
+- Invitations are written first and sent by the tick (`invite_sent`), so a crash never double-sends an invite.
+- A reply the classifier cannot read is stored unprocessed and retried with backoff (30s doubling, capped at 10 min).
+  Meanwhile that invitation's timers wait, until the hard deadline. After the deadline the summary no longer waits.
+- Email is sent inside the database transaction that records it. If a send succeeds and the commit then fails, a retry
+  could repeat that one email. Row locks (`FOR UPDATE SKIP LOCKED`) prevent two ticks doing the same work.
+- The tick runs every 5 minutes, so the summary can land up to ~5 minutes after a threshold; with defaults the
+  force-close at 105 min leaves that slack inside the 120 min ceiling.
+- `MAIL_MODE=fake` keeps its mailbox in process memory, so the live upload flow only makes sense with `MAIL_MODE=gmail`.

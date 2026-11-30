@@ -1,0 +1,33 @@
+name: tick
+
+# Vercel Hobby cron is daily-only, so GitHub Actions calls /api/tick every 5 minutes.
+# GitHub treats schedules as best effort (runs can be delayed a few minutes). That is safe: the tick is
+# time-based and idempotent ("what is due now?"), never dependent on an exact schedule.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /api/tick
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          TICK_SECRET: ${{ secrets.TICK_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$TICK_SECRET" ]; then
+            echo "Set the APP_URL and TICK_SECRET repository secrets." >&2
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 60 \
+            -X POST "${APP_URL%/}/api/tick" \
+            -H "x-tick-secret: ${TICK_SECRET}"
+          echo
