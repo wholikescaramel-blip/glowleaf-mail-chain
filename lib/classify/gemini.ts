@@ -50,7 +50,10 @@ function buildPrompt(i: ClassifyInput): string {
 
 const jsonSchema = z.toJSONSchema(ClassifierResultSchema);
 
-const TRANSIENT = /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|ECONNRESET|fetch failed/i;
+/** Each Gemini call is bounded, so one slow call can never hold up a whole run. */
+export const CALL_TIMEOUT_MS = 8_000;
+
+const TRANSIENT = /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|ECONNRESET|fetch failed|timeout|timed out|aborted/i;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A couple of quick retries for momentary overload; anything still failing becomes ClassifierUnavailableError. */
@@ -97,6 +100,7 @@ export function cooldownMs(message: string): number {
   const asked = message.match(/retry in ([\d.]+)s/i);
   if (asked) return Math.ceil(Number(asked[1]) * 1000) + 1000;
   if (/\b429\b|RESOURCE_EXHAUSTED/i.test(message)) return 30_000;
+  if (/timeout|timed out|aborted|ECONNRESET|fetch failed/i.test(message)) return 15_000;
   if (/\b(500|502|503|504)\b|UNAVAILABLE/i.test(message)) return 15_000;
   return 60_000; // permanent (bad key, unknown model)
 }
@@ -130,7 +134,7 @@ export async function withModelFallback(
 }
 
 export function geminiGenerateFn(apiKey: string, models: string | string[]): GenerateFn {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 1 } } });
   const list = Array.isArray(models) ? models : [models];
   return async ({ system, prompt, jsonSchema }) =>
     withModelFallback(list, async (model) => {
@@ -142,6 +146,7 @@ export function geminiGenerateFn(apiKey: string, models: string | string[]): Gen
           responseMimeType: "application/json",
           responseJsonSchema: jsonSchema,
           temperature: 0,
+          abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS), // client-side limit; Google rejects server deadlines under 10s
         },
       });
       return res.text ?? "";

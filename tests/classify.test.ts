@@ -54,6 +54,7 @@ describe("rate-limit cooldowns", () => {
     expect(cooldownMs("Please retry in 21.174746476s")).toBe(22_175); // 21.17s rounded up, plus a 1s margin
     expect(cooldownMs('{"code":429,"status":"RESOURCE_EXHAUSTED"}')).toBe(30_000);
     expect(cooldownMs('{"code":503,"status":"UNAVAILABLE"}')).toBe(15_000);
+    expect(cooldownMs("The operation was aborted due to timeout")).toBe(15_000);
     expect(cooldownMs("API key not valid")).toBe(60_000);
   });
 
