@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { runCampaign } from "../lib/campaign";
 import { AllModelsCoolingDown, ClassifierUnavailableError, cooldownMs, makeGeminiClassifier, withModelFallback, type GenerateFn } from "../lib/classify/gemini";
 import { heuristicClassify } from "../lib/classify/heuristic";
-import { getClassifier } from "../lib/classify";
-import { ClassifierResultSchema } from "../lib/classify/schema";
+import { getClassifier, withOfflineFallback } from "../lib/classify";
+import { ClassifierResultSchema, UNCLEAR } from "../lib/classify/schema";
 import { findGuardAmounts } from "../lib/fees";
 import { rosterFromJson } from "../lib/roster/parse";
 import { validateRoster } from "../lib/roster/validate";
@@ -31,6 +31,34 @@ describe("model fallback", () => {
     expect(await withModelFallback(["a", "b"], async (m) => { tried.push(m); return "ok"; }, new Map())).toBe("ok");
     expect(tried).toEqual(["a"]);
     await expect(withModelFallback(["a", "b"], async (m) => { throw new Error("down " + m); }, new Map())).rejects.toThrow("down b");
+  });
+});
+
+describe("test-mode time budget", () => {
+  const slow = (ms: number, label: string) => async () => { await new Promise((r) => setTimeout(r, ms)); return { ...UNCLEAR, intent: label as "accept" }; };
+  const quick = async () => ({ ...UNCLEAR, intent: "decline" as const });
+
+  it("a slow Gemini call is cut off at the per-call limit and answered by the offline classifier", async () => {
+    const c = withOfflineFallback(slow(500, "accept"), quick, { callLimitMs: 40, budgetMs: 10_000 });
+    const t0 = Date.now();
+    expect((await c(input)).intent).toBe("decline");
+    expect(Date.now() - t0).toBeLessThan(400);
+  });
+
+  it("a Gemini error falls back too, and a good Gemini answer is used when it arrives in time", async () => {
+    expect((await withOfflineFallback(async () => { throw new Error("429"); }, quick)(input)).intent).toBe("decline");
+    expect((await withOfflineFallback(slow(5, "accept"), quick)(input)).intent).toBe("accept");
+  });
+
+  it("after the whole-request budget is spent, Gemini is not even tried", async () => {
+    let clock = 0;
+    let calls = 0;
+    const gem = async () => { calls++; return { ...UNCLEAR, intent: "accept" as const }; };
+    const c = withOfflineFallback(gem, quick, { budgetMs: 1_000, now: () => clock });
+    expect((await c(input)).intent).toBe("accept");
+    clock = 1_500;
+    expect((await c(input)).intent).toBe("decline");
+    expect(calls).toBe(1);
   });
 });
 

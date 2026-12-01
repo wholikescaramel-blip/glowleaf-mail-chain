@@ -40,6 +40,9 @@ export interface TickReport {
   pollError: string | null;
 }
 
+/** Time the reply-processing phase may use per tick, leaving room for timers and the summary within the 60s limit. */
+export const MESSAGE_BUDGET_MS = 40_000;
+
 const minutes = (a: Date, b: Date) => (a.getTime() - b.getTime()) / 60000;
 
 /** 30s, 60s, 120s ... capped at 10 minutes. */
@@ -203,8 +206,11 @@ async function processMessages(d: TickDeps, now: Date): Promise<{ processed: num
   for (const { m } of pending) groups.set(`${m.runId}|${m.invitationId}`, [...(groups.get(`${m.runId}|${m.invitationId}`) ?? []), m]);
 
   let processed = 0, deferred = 0;
+  const started = Date.now();
   for (const list of groups.values()) {
     for (const msg of list) {
+      // The function has a hard time limit. Leave the rest unprocessed; the next tick (a minute later) picks it up.
+      if (Date.now() - started > MESSAGE_BUDGET_MS) return { processed, deferred };
       if (msg.nextAttemptAt && msg.nextAttemptAt > now) break; // still backing off; keep order
       const [row] = await d.db.select().from(invitations).where(and(eq(invitations.runId, msg.runId), eq(invitations.id, msg.invitationId)));
       if (!row) break;

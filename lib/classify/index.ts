@@ -22,11 +22,31 @@ export function getClassifier(
   const fallbacks = (env.GEMINI_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter((m) => m && m !== model);
   const gemini = makeGeminiClassifier(geminiGenerateFn(key, [model, ...fallbacks]));
   if (!opts.offlineFallback) return gemini;
+  return withOfflineFallback(gemini, offline);
+}
+
+/**
+ * Test-mode wrapper: Gemini first, but never slower than a budget. Each reply gets at most `callLimitMs`; once `budgetMs`
+ * has passed for the whole request, every remaining reply goes straight to the offline classifier. Without this, a
+ * rate-limited or overloaded model made a long run take minutes (there is no later tick to retry in test mode).
+ */
+export function withOfflineFallback(
+  primary: Classify,
+  fallback: Classify,
+  limits: { callLimitMs?: number; budgetMs?: number; now?: () => number } = {},
+): Classify {
+  const { callLimitMs = 9_000, budgetMs = 25_000, now = Date.now } = limits;
+  const deadline = now() + budgetMs;
   return async (input) => {
+    if (now() >= deadline) return fallback(input);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await gemini(input);
+      const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("classifier call limit")), callLimitMs); });
+      return await Promise.race([primary(input), limit]);
     } catch {
-      return offline(input);
+      return fallback(input);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   };
 }
