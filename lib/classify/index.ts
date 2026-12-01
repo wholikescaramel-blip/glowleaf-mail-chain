@@ -2,10 +2,29 @@ import type { Classify } from "../campaign";
 import { geminiGenerateFn, makeGeminiClassifier } from "./gemini";
 import { heuristicClassify } from "./heuristic";
 
-/** Gemini when GEMINI_API_KEY and GEMINI_MODEL are set; otherwise the offline keyword classifier (local runs, CI). */
-export function getClassifier(env: Record<string, string | undefined> = process.env): Classify {
+const offline: Classify = async ({ replyText }) => heuristicClassify(replyText);
+
+/**
+ * Gemini when GEMINI_API_KEY and GEMINI_MODEL are set; otherwise the offline keyword classifier (local runs, CI).
+ *
+ * `offlineFallback` is for the one-shot test-mode endpoint only: if Gemini is still unavailable after its quick
+ * retries, label with the offline classifier rather than lose the reply (there is no later tick to retry it).
+ * The live tick never sets it: there an unavailable classifier leaves the message unprocessed and retries later.
+ */
+export function getClassifier(
+  env: Record<string, string | undefined> = process.env,
+  opts: { offlineFallback?: boolean } = {},
+): Classify {
   const key = env.GEMINI_API_KEY?.trim();
   const model = env.GEMINI_MODEL?.trim();
-  if (key && model) return makeGeminiClassifier(geminiGenerateFn(key, model));
-  return async ({ replyText }) => heuristicClassify(replyText);
+  if (!key || !model) return offline;
+  const gemini = makeGeminiClassifier(geminiGenerateFn(key, model));
+  if (!opts.offlineFallback) return gemini;
+  return async (input) => {
+    try {
+      return await gemini(input);
+    } catch {
+      return offline(input);
+    }
+  };
 }

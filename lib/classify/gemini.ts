@@ -47,17 +47,29 @@ function buildPrompt(i: ClassifyInput): string {
 
 const jsonSchema = z.toJSONSchema(ClassifierResultSchema);
 
-export function makeGeminiClassifier(generate: GenerateFn): Classify {
+const TRANSIENT = /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|ECONNRESET|fetch failed/i;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A couple of quick retries for momentary overload; anything still failing becomes ClassifierUnavailableError. */
+async function generateWithRetry(generate: GenerateFn, args: Parameters<GenerateFn>[0], delaysMs: number[]): Promise<string> {
+  for (let i = 0; ; i++) {
+    try {
+      return await generate(args);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Gemini request failed";
+      if (i >= delaysMs.length || !TRANSIENT.test(msg)) throw new ClassifierUnavailableError(msg);
+      await sleep(delaysMs[i]);
+    }
+  }
+}
+
+export function makeGeminiClassifier(generate: GenerateFn, opts: { retryDelaysMs?: number[] } = {}): Classify {
+  const delays = opts.retryDelaysMs ?? [400, 1200];
   return async (input: ClassifyInput): Promise<ClassifierResult> => {
     const prompt = buildPrompt(input);
-    // Invalid output: retry once, then "unclear". Transport errors are NOT retried here (see below).
+    // Invalid output: retry once, then "unclear". Transport errors get quick retries, then surface as unavailable.
     for (let attempt = 0; attempt < 2; attempt++) {
-      let text: string;
-      try {
-        text = await generate({ system: SYSTEM, prompt, jsonSchema });
-      } catch (e) {
-        throw new ClassifierUnavailableError(e instanceof Error ? e.message : "Gemini request failed");
-      }
+      const text = await generateWithRetry(generate, { system: SYSTEM, prompt, jsonSchema }, delays);
       try {
         return ClassifierResultSchema.parse(JSON.parse(text));
       } catch {

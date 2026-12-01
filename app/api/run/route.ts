@@ -24,7 +24,7 @@ export async function POST(req: Request) {
       roster: input.roster,
       replies: input.replies,
       fileName: input.fileName,
-      classify: getClassifier(),
+      classify: getClassifier(process.env, { offlineFallback: true }),
       timing: loadTimingConfig(),
     });
     if (!outcome.ok) return Response.json(outcome, { status: 422 });

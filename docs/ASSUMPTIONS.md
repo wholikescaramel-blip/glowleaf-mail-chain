@@ -62,3 +62,11 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
 - The tick runs every 5 minutes, so the summary can land up to ~5 minutes after a threshold; with defaults the
   force-close at 105 min leaves that slack inside the 120 min ceiling.
 - `MAIL_MODE=fake` keeps its mailbox in process memory, so the live upload flow only makes sense with `MAIL_MODE=gmail`.
+
+## Gemini (deployment findings)
+- Model: `gemini-3.5-flash-lite` (about 1.2 s per reply). `gemini-3.8-flash` and `gemini-3.7-flash` returned 503
+  "high demand" repeatedly and `gemini-2.5-flash` / `2.0-flash` are retired, so they are not used.
+- The classifier retries momentary 429/5xx errors twice (0.4 s, 1.2 s). Permanent errors (bad key, unknown model) are not retried.
+- Live tick: if Gemini is still unavailable the reply stays unprocessed and is retried with backoff (never guessed).
+- Test-mode `/api/run` only: if Gemini is still unavailable it labels with the offline keyword classifier, because
+  that endpoint is one-shot and has no later tick. The state machine still makes every decision.

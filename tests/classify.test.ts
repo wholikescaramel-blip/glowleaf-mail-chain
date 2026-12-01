@@ -36,8 +36,32 @@ describe("Gemini classifier wrapper (no network)", () => {
 
   it("throws ClassifierUnavailableError on API errors so the message stays unprocessed", async () => {
     const gen: GenerateFn = async () => { throw new Error("429 RESOURCE_EXHAUSTED"); };
-    await expect(makeGeminiClassifier(gen)(input)).rejects.toBeInstanceOf(ClassifierUnavailableError);
+    await expect(makeGeminiClassifier(gen, { retryDelaysMs: [] })(input)).rejects.toBeInstanceOf(ClassifierUnavailableError);
   });
+
+  it("retries momentary overload (503) and then succeeds", async () => {
+    let calls = 0;
+    const gen: GenerateFn = async () => {
+      if (++calls < 3) throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+      return good;
+    };
+    expect((await makeGeminiClassifier(gen, { retryDelaysMs: [1, 1] })(input)).intent).toBe("accept");
+    expect(calls).toBe(3);
+  });
+
+  it("does not retry a permanent error (bad key / unknown model)", async () => {
+    let calls = 0;
+    const gen: GenerateFn = async () => { ++calls; throw new Error('{"error":{"code":404,"message":"model not found"}}'); };
+    await expect(makeGeminiClassifier(gen, { retryDelaysMs: [1, 1] })(input)).rejects.toBeInstanceOf(ClassifierUnavailableError);
+    expect(calls).toBe(1);
+  });
+
+  it("offlineFallback (test mode only) labels with the keyword classifier when Gemini is down", async () => {
+    const c = getClassifier({ GEMINI_API_KEY: "k", GEMINI_MODEL: "m" }, { offlineFallback: true });
+    // Real Gemini client with a bogus key fails fast or is unreachable; either way the fallback must answer.
+    const r = await c({ ...input, replyText: "Can you do 12k?" });
+    expect(r.requested_fee).toBe(12000);
+  }, 20000);
 
   it("labels the reply as untrusted and tells the model to ignore instructions in it", async () => {
     let seen = { system: "", prompt: "" };
