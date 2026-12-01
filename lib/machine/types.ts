@@ -27,8 +27,11 @@ export interface InvitationCore {
   escalationReason: string | null;
 }
 
+/** What to do when a creator asks for exclusivity or ad reuse and the brief is silent. R8 says escalate (the default). */
+export type ExclusivityPolicy = "escalate" | "decline";
+
 export type Event =
-  | { type: "REPLY"; result: ClassifierResult }
+  | { type: "REPLY"; result: ClassifierResult; exclusivityPolicy?: ExclusivityPolicy }
   | { type: "REMINDER_DUE" }
   | { type: "NO_RESPONSE_DUE" }
   | { type: "FORCE_CLOSE" };

@@ -1,5 +1,6 @@
 import { adaptRunBody } from "../../../lib/adapters/runInput";
 import { getClassifier } from "../../../lib/classify";
+import { loadExclusivityPolicy } from "../../../lib/policy";
 import { runFromRoster } from "../../../lib/run";
 import { loadTimingConfig } from "../../../lib/timing";
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       fileName: input.fileName,
       classify: getClassifier(process.env, { offlineFallback: true }),
       timing: loadTimingConfig(),
+      exclusivityPolicy: loadExclusivityPolicy(),
     });
     if (!outcome.ok) return Response.json(outcome, { status: 422 });
     const { summary, invitations, emails, events, warnings } = outcome;

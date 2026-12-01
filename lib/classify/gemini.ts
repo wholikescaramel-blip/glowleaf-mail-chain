@@ -25,7 +25,8 @@ Return JSON only, with these fields:
   ("12k" -> 12000, "Rs 12,000" -> 12000). null if the reply names no fee. Numbers like follower counts or other brands' offers are not the creator's ask.
 - asks_exclusivity: true if they ask for or offer exclusivity (or want us not to work with competitors / them not to work with others).
 - asks_ad_reuse: true if they ask for rights to reuse content in ads, paid promotion, whitelisting or usage rights.
-- other_requests: short phrases for other out-of-brief asks (extra deliverables, changed deadline, product swap). [] if none.
+- other_requests: ONLY asks that change the agreed terms: extra deliverables (more reels, stories, posts), a changed deadline, or a swapped/different product. Short phrases. [] if none.
+  NOT other_requests: a fee ask (that is requested_fee), questions, requests for samples or past work, comments about creative style or freedom, compliments, or complaints about the fee.
 - opt_out: true if they ask not to be emailed or contacted again.
 - confidence: 0 to 1, how sure you are of the labels.
 

@@ -14,6 +14,7 @@ describe.skipIf(!key || !model)("Gemini classifier eval", () => {
     const miss: string[] = [];
     let intentOk = 0, feeOk = 0, flagsOk = 0;
     for (const d of DATASET) {
+      await new Promise((r) => setTimeout(r, 4300)); // stay under the free tier's 15 requests per minute
       const raw = await classify({ ourLastMessage: "Fee: ₹10,000", offeredFee: 10000, standardFee: 10000, maxFee: 14000, replyText: d.text });
       const r = verifyClassification(raw, d.text);
       const flagMatch =

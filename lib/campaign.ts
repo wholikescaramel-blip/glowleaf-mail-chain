@@ -9,7 +9,7 @@ import { executeActions, guardedSend, sendCreator, type ExecDeps, type Invitatio
 import { transition } from "./machine/transition";
 import {
   isTerminal, newInvitationCore,
-  type Event, type TerminalState,
+  type Event, type ExclusivityPolicy, type TerminalState,
 } from "./machine/types";
 import type { RosterInvitation } from "./roster/validate";
 import { buildSummary } from "./summary";
@@ -59,6 +59,7 @@ export async function runCampaign(args: {
   classify: Classify;
   timing: TimingConfig;
   mail?: MailProvider;
+  exclusivityPolicy?: ExclusivityPolicy;
 }): Promise<CampaignResult> {
   const mail = args.mail ?? new FakeMailProvider();
   const events: EventRecord[] = [];
@@ -128,7 +129,7 @@ export async function runCampaign(args: {
       const result = verifyClassification(raw, rep.text);
       r.thread.push({ direction: "IN", text: rep.text });
       log(id, "reply_classified", { messageId, text: rep.text, classifier: raw, verified: result });
-      await step(r, { type: "REPLY", result }, rep.text);
+      await step(r, { type: "REPLY", result, exclusivityPolicy: args.exclusivityPolicy }, rep.text);
     }
   }
 

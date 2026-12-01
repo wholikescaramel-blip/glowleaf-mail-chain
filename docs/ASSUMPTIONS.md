@@ -79,3 +79,15 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
   sample at `/sample_roster.csv`). It is split into the Creators and Invitations sheets before validation.
 - A creator repeated on several rows is treated as one creator only when every creator field matches; a conflicting repeat is
   reported as `DUPLICATE_CREATOR_ID`. Error row numbers are CSV line numbers (header = line 1).
+
+## What escalates (rubric review after the first live run)
+- Escalation is only for R8 (exclusivity, ad reuse) and R9 (extra deliverables, a changed deadline, a product swap), plus a
+  question with no decision attached that the system cannot answer.
+- A fee ask above max never escalates: counter once at exactly max (R3), then a polite no if they still want more.
+- The classifier used to list any extra thing a creator mentioned ("freedom for creativity", "share your past work") as an
+  out-of-brief request, which escalated an ordinary over-max fee ask. `verify.ts` now keeps only R9-type requests, and the
+  prompt says the same. Both are covered by tests built from the real live-run replies.
+- `EXCLUSIVITY_POLICY` (env): `escalate` (default, rule R8 as written: neither agree nor refuse) or `decline` (hard no: DECLINED
+  with one polite no, no escalation). Opt-out still wins over both.
+- Gemini free tier allows 15 requests/minute per model. A burst of replies can return 429; the tick leaves those replies
+  unprocessed and retries with backoff (30 s doubling, capped at 10 min).

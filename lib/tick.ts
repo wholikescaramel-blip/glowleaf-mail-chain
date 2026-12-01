@@ -11,7 +11,7 @@ import { events, invitations, messages, runs } from "./db/schema";
 import { matchInvitation } from "./mail/match";
 import type { MailProvider } from "./mail/MailProvider";
 import { transition } from "./machine/transition";
-import { isTerminal, type InvitationCore, type State, type TerminalState } from "./machine/types";
+import { isTerminal, type ExclusivityPolicy, type InvitationCore, type State, type TerminalState } from "./machine/types";
 import type { RosterInvitation } from "./roster/validate";
 import { buildSummary } from "./summary";
 import type { ThreadLine } from "./templates";
@@ -26,6 +26,7 @@ export interface TickDeps {
   classify: Classify;
   timing: TimingConfig;
   now?: () => Date;
+  exclusivityPolicy?: ExclusivityPolicy;
 }
 
 export interface TickReport {
@@ -222,7 +223,7 @@ async function processMessages(d: TickDeps, now: Date): Promise<{ processed: num
         const result = verifyClassification(raw, msg.body);
         const w = txDeps(tx, msg.runId, d.mail, now);
         const stateBefore = c.core.state;
-        const { next, actions } = transition(c.core, { type: "REPLY", result });
+        const { next, actions } = transition(c.core, { type: "REPLY", result, exclusivityPolicy: d.exclusivityPolicy });
         c.core = next;
         if (next.state !== stateBefore) w.deps.log(c.info.id, "state_changed", { from: stateBefore, to: next.state, trigger: "REPLY" });
         w.deps.log(c.info.id, "reply_classified", { messageId: msg.providerMessageId, text: msg.body, classifier: raw, verified: result });

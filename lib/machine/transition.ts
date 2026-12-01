@@ -6,6 +6,7 @@ import {
   type Action,
   type CreatorTemplate,
   type Event,
+  type ExclusivityPolicy,
   type InvitationCore,
   type State,
   type TransitionResult,
@@ -95,7 +96,7 @@ function unclear(b: Builder): TransitionResult {
   return b.done();
 }
 
-function onReply(inv: InvitationCore, r: ClassifierResult): TransitionResult {
+function onReply(inv: InvitationCore, r: ClassifierResult, policy: ExclusivityPolicy): TransitionResult {
   const b = new Builder(inv);
   b.next.hasReplied = true;
 
@@ -106,6 +107,13 @@ function onReply(inv: InvitationCore, r: ClassifierResult): TransitionResult {
     return b.done();
   }
   if (isTerminal(inv.state)) return b.done(); // late replies change nothing
+
+  // Optional hard no (EXCLUSIVITY_POLICY=decline): exclusivity or ad reuse ends the invitation with a polite no.
+  if (policy === "decline" && (r.asks_exclusivity || r.asks_ad_reuse)) {
+    b.setState("DECLINED");
+    b.send("polite_no");
+    return b.done();
+  }
 
   // R8/R9: out-of-brief asks are never decided by the system, even alongside a fee ask.
   const reasons: string[] = [];
@@ -156,5 +164,5 @@ function onTimer(inv: InvitationCore, ev: Exclude<Event, { type: "REPLY" }>): Tr
 }
 
 export function transition(inv: InvitationCore, event: Event): TransitionResult {
-  return event.type === "REPLY" ? onReply(inv, event.result) : onTimer(inv, event);
+  return event.type === "REPLY" ? onReply(inv, event.result, event.exclusivityPolicy ?? "escalate") : onTimer(inv, event);
 }

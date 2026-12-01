@@ -50,6 +50,11 @@ export const DATASET: Labelled[] = [
   { text: "Fine, but I'll need to post two extra reels", intent: "accept", fee: null, other: true },
   { text: "Yes, but can we push the deadline by a week?", intent: "accept", fee: null, other: true },
   { text: "Can I promote a different product instead of the serum?", intent: "question", fee: null, other: true },
+  // real replies from the live run: only R8/R9 asks may be flagged
+  { text: "Hi, Fee is below par I charge atleast 20K for 1 reel and you are also expecting me to upload stores, My way of making reels would be different, cant just follow your campaign will need freedom for creativity", intent: "counter", fee: 20000 },
+  { text: "Can you share some sample templates of your previous works? Also this is a little below my base fee, can we amp up the fee to about 13.5K and in return I can add 1 more story. I also wanted to ask about signing a contract of exclusivity. Also can we extend the deadline by one day", intent: "counter", fee: 13500, exclusivity: true, other: true },
+  { text: "Love the product! Can you tell me more about the brand? I usually do 12k", intent: "counter", fee: 12000 },
+  { text: "It works with me but if the fee could be raised to 18000 would be great", intent: "counter", fee: 18000 },
   // opt-out
   { text: "Please stop emailing me.", intent: "decline", fee: null, optOut: true },
   { text: "pls dont mail me again", intent: "decline", fee: null, optOut: true },
