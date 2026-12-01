@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runCampaign } from "../lib/campaign";
-import { ClassifierUnavailableError, makeGeminiClassifier, type GenerateFn } from "../lib/classify/gemini";
+import { ClassifierUnavailableError, makeGeminiClassifier, withModelFallback, type GenerateFn } from "../lib/classify/gemini";
 import { heuristicClassify } from "../lib/classify/heuristic";
 import { getClassifier } from "../lib/classify";
 import { ClassifierResultSchema } from "../lib/classify/schema";
@@ -12,6 +12,27 @@ import { DATASET } from "./classify.dataset";
 
 const input = { ourLastMessage: "Fee: ₹10,000", offeredFee: 10000, standardFee: 10000, maxFee: 14000, replyText: "ok" };
 const good = JSON.stringify({ intent: "accept", requested_fee: null, asks_exclusivity: false, asks_ad_reuse: false, other_requests: [], opt_out: false, confidence: 0.9 });
+
+describe("model fallback", () => {
+  it("hands over to the next model when one is overloaded, and uses the first one that answers", async () => {
+    const tried: string[] = [];
+    const text = await withModelFallback(["a", "b", "c"], async (m) => {
+      tried.push(m);
+      if (m === "a") throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+      if (m === "b") throw new Error('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}');
+      return "from-" + m;
+    });
+    expect(text).toBe("from-c");
+    expect(tried).toEqual(["a", "b", "c"]);
+  });
+
+  it("does not call later models when the first succeeds, and throws the last error if all fail", async () => {
+    const tried: string[] = [];
+    expect(await withModelFallback(["a", "b"], async (m) => { tried.push(m); return "ok"; })).toBe("ok");
+    expect(tried).toEqual(["a"]);
+    await expect(withModelFallback(["a", "b"], async (m) => { throw new Error("down " + m); })).rejects.toThrow("down b");
+  });
+});
 
 describe("Gemini classifier wrapper (no network)", () => {
   it("returns schema-valid output", async () => {

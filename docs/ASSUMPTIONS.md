@@ -87,7 +87,12 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
 - The classifier used to list any extra thing a creator mentioned ("freedom for creativity", "share your past work") as an
   out-of-brief request, which escalated an ordinary over-max fee ask. `verify.ts` now keeps only R9-type requests, and the
   prompt says the same. Both are covered by tests built from the real live-run replies.
-- `EXCLUSIVITY_POLICY` (env): `escalate` (default, rule R8 as written: neither agree nor refuse) or `decline` (hard no: DECLINED
-  with one polite no, no escalation). Opt-out still wins over both.
+- Exclusivity and ad reuse follow the problem statement exactly: if the creator asks and the brief does not mention it, the
+  system neither agrees nor refuses; it escalates (R8). If the brief itself mentions it, it is not a gap in the brief:
+  a brief that rules it out ("no exclusivity", "organic use only") gets a polite no (DECLINED); a brief that includes it
+  is already in scope and the normal fee rules run. The brief is read only from the roster's campaign, product and
+  deliverables text (`lib/brief.ts`), never from the creator's message. No setting overrides the statement.
 - Gemini free tier allows 15 requests/minute per model. A burst of replies can return 429; the tick leaves those replies
   unprocessed and retries with backoff (30 s doubling, capped at 10 min).
+- Model fallback: `GEMINI_FALLBACK_MODELS` (comma separated) are tried in order when the primary model returns 429 or 5xx.
+  Each model has its own capacity and free-tier quota, so this both survives an overloaded model and spreads the load.

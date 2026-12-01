@@ -5,11 +5,12 @@ import type { ClassifierResult } from "./classify/schema";
 import { verifyClassification } from "./classify/verify";
 import { FakeMailProvider } from "./mail/fake";
 import type { MailProvider } from "./mail/MailProvider";
+import { briefTerms } from "./brief";
 import { executeActions, guardedSend, sendCreator, type ExecDeps, type InvitationCtx } from "./actions";
 import { transition } from "./machine/transition";
 import {
   isTerminal, newInvitationCore,
-  type Event, type ExclusivityPolicy, type TerminalState,
+  type Event, type TerminalState,
 } from "./machine/types";
 import type { RosterInvitation } from "./roster/validate";
 import { buildSummary } from "./summary";
@@ -59,7 +60,6 @@ export async function runCampaign(args: {
   classify: Classify;
   timing: TimingConfig;
   mail?: MailProvider;
-  exclusivityPolicy?: ExclusivityPolicy;
 }): Promise<CampaignResult> {
   const mail = args.mail ?? new FakeMailProvider();
   const events: EventRecord[] = [];
@@ -71,7 +71,7 @@ export async function runCampaign(args: {
   for (const info of args.invitations) {
     recs.set(info.id, {
       info,
-      core: newInvitationCore({ id: info.id, standardFee: info.standardFee, maxFee: info.maxFee }),
+      core: newInvitationCore({ id: info.id, standardFee: info.standardFee, maxFee: info.maxFee, brief: briefTerms(info) }),
       thread: [], threadId: null, lastOutbound: "",
     });
   }
@@ -129,7 +129,7 @@ export async function runCampaign(args: {
       const result = verifyClassification(raw, rep.text);
       r.thread.push({ direction: "IN", text: rep.text });
       log(id, "reply_classified", { messageId, text: rep.text, classifier: raw, verified: result });
-      await step(r, { type: "REPLY", result, exclusivityPolicy: args.exclusivityPolicy }, rep.text);
+      await step(r, { type: "REPLY", result }, rep.text);
     }
   }
 

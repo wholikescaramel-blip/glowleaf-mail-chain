@@ -80,6 +80,7 @@ app; only `/api/tick` requires the `x-tick-secret` header (constant-time compare
 DATABASE_URL=<neon pooled connection string>
 GEMINI_API_KEY=<your gemini key>
 GEMINI_MODEL=<a model that works for your key, e.g. gemini-3.5-flash-lite>
+GEMINI_FALLBACK_MODELS=<optional comma-separated fallback models>
 GOOGLE_CLIENT_ID=<oauth client id>
 GOOGLE_CLIENT_SECRET=<oauth client secret>
 GOOGLE_REFRESH_TOKEN=<refresh token for the sender account>

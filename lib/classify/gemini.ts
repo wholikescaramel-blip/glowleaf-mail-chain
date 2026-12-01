@@ -81,19 +81,38 @@ export function makeGeminiClassifier(generate: GenerateFn, opts: { retryDelaysMs
   };
 }
 
-export function geminiGenerateFn(apiKey: string, model: string): GenerateFn {
+/**
+ * Try each model in order. A model that is overloaded or rate limited (429/5xx) hands over to the next one; every Gemini
+ * model has its own capacity and its own free-tier quota, so a fallback list both survives an outage and spreads the load.
+ * A permanent error (bad key, unknown model) on a fallback is skipped too, but if every model fails the last error is thrown.
+ */
+export async function withModelFallback(models: string[], call: (model: string) => Promise<string>): Promise<string> {
+  let last: unknown = new Error("No Gemini model configured");
+  for (const model of models) {
+    try {
+      return await call(model);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
+
+export function geminiGenerateFn(apiKey: string, models: string | string[]): GenerateFn {
   const ai = new GoogleGenAI({ apiKey });
-  return async ({ system, prompt, jsonSchema }) => {
-    const res = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction: system,
-        responseMimeType: "application/json",
-        responseJsonSchema: jsonSchema,
-        temperature: 0,
-      },
+  const list = Array.isArray(models) ? models : [models];
+  return async ({ system, prompt, jsonSchema }) =>
+    withModelFallback(list, async (model) => {
+      const res = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction: system,
+          responseMimeType: "application/json",
+          responseJsonSchema: jsonSchema,
+          temperature: 0,
+        },
+      });
+      return res.text ?? "";
     });
-    return res.text ?? "";
-  };
 }

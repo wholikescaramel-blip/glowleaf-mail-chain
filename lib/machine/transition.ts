@@ -6,7 +6,6 @@ import {
   type Action,
   type CreatorTemplate,
   type Event,
-  type ExclusivityPolicy,
   type InvitationCore,
   type State,
   type TransitionResult,
@@ -96,7 +95,7 @@ function unclear(b: Builder): TransitionResult {
   return b.done();
 }
 
-function onReply(inv: InvitationCore, r: ClassifierResult, policy: ExclusivityPolicy): TransitionResult {
+function onReply(inv: InvitationCore, r: ClassifierResult): TransitionResult {
   const b = new Builder(inv);
   b.next.hasReplied = true;
 
@@ -108,17 +107,19 @@ function onReply(inv: InvitationCore, r: ClassifierResult, policy: ExclusivityPo
   }
   if (isTerminal(inv.state)) return b.done(); // late replies change nothing
 
-  // Optional hard no (EXCLUSIVITY_POLICY=decline): exclusivity or ad reuse ends the invitation with a polite no.
-  if (policy === "decline" && (r.asks_exclusivity || r.asks_ad_reuse)) {
+  // R8 applies only when the brief is silent. If the brief itself rules exclusivity or ad reuse out, the answer is a polite no.
+  const asksForbidden = (r.asks_exclusivity && inv.brief.exclusivity === "forbidden") || (r.asks_ad_reuse && inv.brief.adReuse === "forbidden");
+  if (asksForbidden) {
     b.setState("DECLINED");
     b.send("polite_no");
     return b.done();
   }
 
   // R8/R9: out-of-brief asks are never decided by the system, even alongside a fee ask.
+  // An ask the brief already covers ("exclusivity included") is not out of brief.
   const reasons: string[] = [];
-  if (r.asks_exclusivity) reasons.push("asks for exclusivity");
-  if (r.asks_ad_reuse) reasons.push("asks for the right to reuse content in ads");
+  if (r.asks_exclusivity && inv.brief.exclusivity === "silent") reasons.push("asks for exclusivity");
+  if (r.asks_ad_reuse && inv.brief.adReuse === "silent") reasons.push("asks for the right to reuse content in ads");
   for (const o of r.other_requests) reasons.push(`asks: ${o}`);
   if (r.intent === "question") reasons.push("asked a question the system cannot answer");
   if (reasons.length > 0) return escalate(b, `Creator ${reasons.join("; ")}`);
@@ -164,5 +165,5 @@ function onTimer(inv: InvitationCore, ev: Exclude<Event, { type: "REPLY" }>): Tr
 }
 
 export function transition(inv: InvitationCore, event: Event): TransitionResult {
-  return event.type === "REPLY" ? onReply(inv, event.result, event.exclusivityPolicy ?? "escalate") : onTimer(inv, event);
+  return event.type === "REPLY" ? onReply(inv, event.result) : onTimer(inv, event);
 }

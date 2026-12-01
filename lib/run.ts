@@ -2,7 +2,6 @@
 import { runCampaign, type CampaignResult, type Classify, type ReplyInput } from "./campaign";
 import { FakeMailProvider } from "./mail/fake";
 import { sendEmail } from "./mail/send";
-import type { ExclusivityPolicy } from "./machine/types";
 import type { RawRoster } from "./roster/parse";
 import { validateRoster, type ValidationError } from "./roster/validate";
 import { validationRejection } from "./templates";
@@ -18,7 +17,6 @@ export async function runFromRoster(args: {
   classify: Classify;
   timing: TimingConfig;
   fileName?: string | null;
-  exclusivityPolicy?: ExclusivityPolicy;
 }): Promise<RunOutcome> {
   const v = validateRoster(args.roster);
   if (!v.ok) {
@@ -36,6 +34,6 @@ export async function runFromRoster(args: {
     }
     return { ok: false, errors: v.errors, emails: [], rejectionEmail };
   }
-  const result = await runCampaign({ invitations: v.invitations, replies: args.replies, classify: args.classify, timing: args.timing, exclusivityPolicy: args.exclusivityPolicy });
+  const result = await runCampaign({ invitations: v.invitations, replies: args.replies, classify: args.classify, timing: args.timing });
   return { ok: true, ...result };
 }

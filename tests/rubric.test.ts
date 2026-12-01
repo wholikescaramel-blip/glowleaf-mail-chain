@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { briefTerms } from "../lib/brief";
 import { runCampaign, type Classify } from "../lib/campaign";
 import { UNCLEAR, type ClassifierResult } from "../lib/classify/schema";
 import { isR9Request, verifyClassification } from "../lib/classify/verify";
@@ -9,20 +10,20 @@ import { validateRoster } from "../lib/roster/validate";
 import { DEFAULT_TIMING } from "../lib/timing";
 
 const label = (p: Partial<ClassifierResult>): ClassifierResult => ({ ...UNCLEAR, confidence: 0.95, ...p });
-const roster = (std: number, max: number) => {
+const roster = (std: number, max: number, deliverables = "1 Reel") => {
   const v = validateRoster(rosterFromJson({
     creators: [{ ID: "C1", Name: "Asha", Email: "asha@example.com", "Standard Fee": std, "Max Fee": max }],
-    invitations: [{ "Invite ID": "INV-001", Creator: "C1", "Manager Email": "m@example.com" }],
+    invitations: [{ "Invite ID": "INV-001", Creator: "C1", "Manager Email": "m@example.com", Deliverables: deliverables, Campaign: "Glow", Product: "Serum" }],
   }));
   if (!v.ok) throw new Error("fixture");
   return v.invitations;
 };
 /** Replays recorded classifier labels (what Gemini returned in the live run) through the real pipeline. */
-const run = (std: number, max: number, texts: string[], labels: ClassifierResult[], policy?: "escalate" | "decline") => {
+const run = (std: number, max: number, texts: string[], labels: ClassifierResult[], deliverables?: string) => {
   let i = 0;
   const classify: Classify = async () => labels[i++];
   return runCampaign({
-    invitations: roster(std, max), classify, timing: DEFAULT_TIMING, exclusivityPolicy: policy,
+    invitations: roster(std, max, deliverables), classify, timing: DEFAULT_TIMING,
     replies: texts.map((text) => ({ inviteId: "INV-001", text })),
   });
 };
@@ -68,40 +69,71 @@ describe("only R8/R9 asks escalate: the live-run INV-007 reply", () => {
   });
 });
 
-describe("exclusivity (R8): the live-run INV-001 reply", () => {
+describe("exclusivity and ad reuse (R8): decided by what the BRIEF says", () => {
   const text = "Can you share some sample templates of your previous works? ... amp up the fee to about 13.5K and in return I can add 1 more story. But I also wanted to ask about signing a contract of exclusivity ... Also can we extend the deadline by one day";
   const raw = label({ intent: "counter", requested_fee: 13500, asks_exclusivity: true, other_requests: ["sample templates of previous works", "1 more story", "extend deadline by one day"] });
 
-  it("default policy follows R8: escalate, one neutral holding reply, no fee in it", async () => {
+  it("brief silent (the usual case): escalate, one neutral holding reply, no fee in it", async () => {
     const out = await run(10000, 14000, [text], [raw]);
     expect(out.invitations[0].state).toBe("ESCALATED");
-    const v = verifyClassification(raw, text);
-    expect(v.other_requests).toEqual(["1 more story", "extend deadline by one day"]); // sample request dropped
+    expect(verifyClassification(raw, text).other_requests).toEqual(["1 more story", "extend deadline by one day"]);
     expect(out.emails.filter((e) => e.subject === "ESCALATION [INV-001]")).toHaveLength(1);
     expect(creatorMail(out).map((e) => e.subject)).toEqual(["[INV-001] Collaboration with Glowleaf", "[INV-001] Re: your reply"]);
     expect(creatorMail(out)[1].body).not.toMatch(/\d{3,}/);
   });
 
-  it("with EXCLUSIVITY_POLICY=decline it is a hard no: DECLINED, one polite no, no escalation", async () => {
-    const out = await run(10000, 14000, [text], [raw], "decline");
+  it("brief rules exclusivity out: it is a hard no, DECLINED with one polite no, no escalation", async () => {
+    const out = await run(10000, 14000, [text], [raw], "1 Reel and 2 Stories. No exclusivity.");
     expect(out.invitations[0].state).toBe("DECLINED");
     expect(out.emails.some((e) => e.subject.startsWith("ESCALATION"))).toBe(false);
     expect(creatorMail(out).map((e) => e.subject)).toEqual(["[INV-001] Collaboration with Glowleaf", "[INV-001] Thank you"]);
   });
 
-  it("decline policy also covers ad reuse, but opt-out still wins and sends nothing", () => {
-    const core = newInvitationCore({ id: "INV-001", standardFee: 10000, maxFee: 14000 });
-    const ads = transition(core, { type: "REPLY", result: label({ asks_ad_reuse: true }), exclusivityPolicy: "decline" });
-    expect(ads.next.state).toBe("DECLINED");
-    const out = transition(core, { type: "REPLY", result: label({ asks_exclusivity: true, opt_out: true }), exclusivityPolicy: "decline" });
+  it("brief rules ad reuse out: ad-reuse ask is a hard no", async () => {
+    const out = await run(10000, 14000, ["I want 12k and the right to run it in paid ads"], [label({ intent: "counter", requested_fee: 12000, asks_ad_reuse: true })], "1 Reel. Organic use only, no paid ads.");
+    expect(out.invitations[0].state).toBe("DECLINED");
+  });
+
+  it("brief already includes exclusivity: not out of brief, so the fee rules just run", async () => {
+    const out = await run(10000, 14000, ["Fine with exclusivity, but I want 12k"], [label({ intent: "counter", requested_fee: 12000, asks_exclusivity: true })], "1 Reel. 3 months exclusivity included.");
+    expect(out.invitations[0].state).not.toBe("ESCALATED"); // (NO_RESPONSE: the simulated creator then goes quiet)
+    expect(out.emails.some((e) => e.subject.startsWith("ESCALATION"))).toBe(false);
+    expect(creatorMail(out).some((e) => e.subject.endsWith("Please confirm the fee") && e.body.includes("₹12,000"))).toBe(true);
+  });
+
+  it("opt-out still beats a brief-forbidden ask and sends nothing", () => {
+    const core = newInvitationCore({ id: "INV-001", standardFee: 10000, maxFee: 14000, brief: { exclusivity: "forbidden", adReuse: "silent" } });
+    const out = transition(core, { type: "REPLY", result: label({ asks_exclusivity: true, opt_out: true }) });
     expect(out.actions).toEqual([]);
     expect(out.next.doNotContact).toBe(true);
   });
 
-  it("without exclusivity or other asks, nothing escalates", () => {
+  it("without exclusivity or R9 asks, nothing escalates", () => {
     const core = newInvitationCore({ id: "INV-001", standardFee: 10000, maxFee: 14000 });
     for (const result of [label({ intent: "counter", requested_fee: 25000 }), label({ intent: "accept" }), label({ intent: "unclear" })]) {
       expect(transition(core, { type: "REPLY", result }).next.state).not.toBe("ESCALATED");
     }
+  });
+});
+
+describe("reading the brief", () => {
+  const stance = (deliverables: string) => briefTerms({ campaign: "Glow", product: "Serum", deliverables });
+  it("silent when the brief never mentions it (the usual case)", () => {
+    expect(stance("1 Reel and 2 Stories")).toEqual({ exclusivity: "silent", adReuse: "silent" });
+  });
+  it("forbidden when the brief says so", () => {
+    for (const t of ["No exclusivity", "Non-exclusive", "exclusivity not allowed", "without exclusivity", "this is not an exclusive deal"]) {
+      expect(stance(t).exclusivity, t).toBe("forbidden");
+    }
+    for (const t of ["No paid ads", "Organic use only", "no usage rights", "no reuse of content", "ad reuse not allowed"]) {
+      expect(stance(t).adReuse, t).toBe("forbidden");
+    }
+  });
+  it("included when the brief offers it", () => {
+    expect(stance("1 Reel, 3 months exclusivity").exclusivity).toBe("included");
+    expect(stance("1 Reel with paid ads usage rights for 30 days").adReuse).toBe("included");
+  });
+  it("only the brief counts, never the creator's reply", () => {
+    expect(briefTerms({}).exclusivity).toBe("silent");
   });
 });

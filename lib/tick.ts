@@ -3,6 +3,7 @@
 // deduped by UNIQUE(provider_message_id), the "once" rules are columns, and the summary is claimed under a run lock
 // guarded by summary_sent_at IS NULL.
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { briefTerms } from "./brief";
 import { executeActions, guardedSend, sendCreator, type ExecDeps, type InvitationCtx, type SentRecord } from "./actions";
 import type { Classify } from "./campaign";
 import { verifyClassification } from "./classify/verify";
@@ -11,7 +12,7 @@ import { events, invitations, messages, runs } from "./db/schema";
 import { matchInvitation } from "./mail/match";
 import type { MailProvider } from "./mail/MailProvider";
 import { transition } from "./machine/transition";
-import { isTerminal, type ExclusivityPolicy, type InvitationCore, type State, type TerminalState } from "./machine/types";
+import { isTerminal, type InvitationCore, type State, type TerminalState } from "./machine/types";
 import type { RosterInvitation } from "./roster/validate";
 import { buildSummary } from "./summary";
 import type { ThreadLine } from "./templates";
@@ -26,7 +27,6 @@ export interface TickDeps {
   classify: Classify;
   timing: TimingConfig;
   now?: () => Date;
-  exclusivityPolicy?: ExclusivityPolicy;
 }
 
 export interface TickReport {
@@ -56,6 +56,7 @@ const coreOf = (r: InvRow): InvitationCore => ({
   offeredFee: r.offeredFee, lastStatedFee: r.lastStatedFee, counterUsed: r.counterUsed, clarifyUsed: r.clarifyUsed,
   reminderSent: r.reminderSent, doNotContact: r.doNotContact, escalationSent: r.escalationSent,
   closingSent: r.closingSent, hasReplied: r.hasReplied, escalationReason: r.escalationReason,
+  brief: briefTerms(infoOf(r)),
 });
 
 async function loadThread(tx: Tx, runId: string, invId: string): Promise<{ thread: ThreadLine[]; lastOutbound: string }> {
@@ -223,7 +224,7 @@ async function processMessages(d: TickDeps, now: Date): Promise<{ processed: num
         const result = verifyClassification(raw, msg.body);
         const w = txDeps(tx, msg.runId, d.mail, now);
         const stateBefore = c.core.state;
-        const { next, actions } = transition(c.core, { type: "REPLY", result, exclusivityPolicy: d.exclusivityPolicy });
+        const { next, actions } = transition(c.core, { type: "REPLY", result });
         c.core = next;
         if (next.state !== stateBefore) w.deps.log(c.info.id, "state_changed", { from: stateBefore, to: next.state, trigger: "REPLY" });
         w.deps.log(c.info.id, "reply_classified", { messageId: msg.providerMessageId, text: msg.body, classifier: raw, verified: result });

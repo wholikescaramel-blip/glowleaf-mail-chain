@@ -1,4 +1,5 @@
 import type { ClassifierResult } from "../classify/schema";
+import { SILENT_BRIEF, type BriefTerms } from "../brief";
 
 export type State = "PENDING" | "CLARIFYING" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED";
 export type TerminalState = "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED";
@@ -25,13 +26,12 @@ export interface InvitationCore {
   closingSent: boolean;
   hasReplied: boolean;
   escalationReason: string | null;
+  /** What the brief says about exclusivity and ad reuse (derived from the roster text, not stored). */
+  brief: BriefTerms;
 }
 
-/** What to do when a creator asks for exclusivity or ad reuse and the brief is silent. R8 says escalate (the default). */
-export type ExclusivityPolicy = "escalate" | "decline";
-
 export type Event =
-  | { type: "REPLY"; result: ClassifierResult; exclusivityPolicy?: ExclusivityPolicy }
+  | { type: "REPLY"; result: ClassifierResult }
   | { type: "REMINDER_DUE" }
   | { type: "NO_RESPONSE_DUE" }
   | { type: "FORCE_CLOSE" };
@@ -54,7 +54,7 @@ export interface TransitionResult {
   actions: Action[];
 }
 
-export function newInvitationCore(init: { id: string; standardFee: number; maxFee: number }): InvitationCore {
+export function newInvitationCore(init: { id: string; standardFee: number; maxFee: number; brief?: BriefTerms }): InvitationCore {
   return {
     id: init.id,
     standardFee: init.standardFee,
@@ -71,5 +71,6 @@ export function newInvitationCore(init: { id: string; standardFee: number; maxFe
     closingSent: false,
     hasReplied: false,
     escalationReason: null,
+    brief: init.brief ?? SILENT_BRIEF,
   };
 }

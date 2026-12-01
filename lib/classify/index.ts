@@ -18,7 +18,9 @@ export function getClassifier(
   const key = env.GEMINI_API_KEY?.trim();
   const model = env.GEMINI_MODEL?.trim();
   if (!key || !model) return offline;
-  const gemini = makeGeminiClassifier(geminiGenerateFn(key, model));
+  // GEMINI_FALLBACK_MODELS: comma-separated models to try when the primary is overloaded or rate limited.
+  const fallbacks = (env.GEMINI_FALLBACK_MODELS ?? "").split(",").map((m) => m.trim()).filter((m) => m && m !== model);
+  const gemini = makeGeminiClassifier(geminiGenerateFn(key, [model, ...fallbacks]));
   if (!opts.offlineFallback) return gemini;
   return async (input) => {
     try {
