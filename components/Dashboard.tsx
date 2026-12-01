@@ -5,6 +5,12 @@ import { fromDbResponse, fromRunResponse, type RunView } from "../lib/dashboard"
 import { demoCreators, demoInvitations, demoReplies, TRICKY, type DemoReply } from "../lib/demo";
 import { RunViewPanel } from "./RunViewPanel";
 
+const RULES: [string, string][] = [
+  ["R1", "Offer the standard fee"], ["R3", "Counter once at the max, then a polite no"], ["R4", "Never quote above the max"],
+  ["R7", "A deal needs a clear yes to one fee"], ["R8", "Exclusivity? Escalate, never decide"], ["R10", "Unclear? Ask once"],
+  ["R11", "One reminder, then stop"], ["R12", "Opt-out means never again"], ["✦", "Code decides, AI only reads"],
+];
+
 type RecentRun = { id: string; status: string; createdAt: string; total: number; confirmed: number; escalated: number };
 
 type ApiError = { code: string; sheet?: string; row?: number | null; message: string };
@@ -42,18 +48,18 @@ function TryIt() {
   }, []);
 
   return (
-    <div>
+    <div className="panel">
       <p>
         Runs a whole 15-creator campaign in one click against a fake mailbox, with virtual time, so the 45 / 90 / 105 minute timers
         fire instantly. Replies are labelled by the classifier, but every decision is made by code.
       </p>
       <div className="row">
-        <button className="primary" disabled={busy} onClick={() => run(replies)}>{busy ? "Running…" : "Run simulated campaign"}</button>
+        <button className="primary" disabled={busy} onClick={() => run(replies)}>{busy ? "Running the campaign…" : "▶  Run simulated campaign"}</button>
         <button disabled={busy} onClick={() => { setReplies(demoReplies); setView(null); }}>Reset replies</button>
       </div>
 
       <fieldset>
-        <legend>Inject a tricky reply</legend>
+        <legend>Make it hard: inject a tricky reply</legend>
         <label>Into invitation{" "}
           <select value={target} onChange={(e) => setTarget(e.target.value)}>{ids.map((i) => <option key={i}>{i}</option>)}</select>
         </label>
@@ -152,7 +158,7 @@ function Live() {
   }
 
   return (
-    <div>
+    <div className="panel">
       <p>Upload the roster as Excel (sheets <em>Creators</em> and <em>Invitations</em>) or as one CSV with a row per invitation (<a href="/sample_roster.csv" download>sample CSV</a>). Every creator is emailed only after the whole file passes validation. Needs the database and Gmail to be configured.</p>
       <label className="file">
         Roster (.xlsx or .csv){" "}
@@ -186,14 +192,27 @@ export function Dashboard() {
     if (new URLSearchParams(window.location.search).has("run")) setTab("live");
   }, []);
   return (
-    <main>
-      <h1>Glowleaf creator outreach</h1>
-      <p className="lede">Upload a roster, and every invitation is confirmed or clearly accounted for. Code decides; the AI only reads and writes language.</p>
-      <div role="tablist" className="tabs">
-        <button role="tab" aria-selected={tab === "try"} onClick={() => setTab("try")}>Try it</button>
-        <button role="tab" aria-selected={tab === "live"} onClick={() => setTab("live")}>Live run</button>
-      </div>
-      {tab === "try" ? <TryIt /> : <Live />}
-    </main>
+    <>
+      <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
+      <main>
+        <section className="hero" aria-label="Glowleaf creator outreach">
+          <span className="eyebrow"><span className="dot" /> Glowleaf creator outreach · live</span>
+          <h1>Roster in. <span className="shine">Deals out.</span></h1>
+          <p className="lede">Upload a creator list and every invitation ends up confirmed or clearly accounted for, with one summary at the end. Code makes every decision; the AI only reads and writes language.</p>
+        </section>
+        <div className="ticker" aria-label="The rules the system follows">
+          <div className="ticker-track">
+            {[...RULES, ...RULES].map(([tag, text], i) => (
+              <span key={i} className="rule-pill" aria-hidden={i >= RULES.length}><b>{tag}</b>{text}</span>
+            ))}
+          </div>
+        </div>
+        <div role="tablist" className="tabs" data-tab={tab}>
+          <button role="tab" aria-selected={tab === "try"} onClick={() => setTab("try")}>Try it</button>
+          <button role="tab" aria-selected={tab === "live"} onClick={() => setTab("live")}>Live run</button>
+        </div>
+        {tab === "try" ? <TryIt /> : <Live />}
+      </main>
+    </>
   );
 }

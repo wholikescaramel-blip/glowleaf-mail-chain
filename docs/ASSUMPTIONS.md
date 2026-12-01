@@ -23,7 +23,8 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
 
 ## State machine
 - "Brief" never mentions exclusivity or ad reuse, so any such ask is out-of-brief and escalates.
-- A creator **question** the system cannot answer is escalated (we never answer from an LLM).
+- A creator **question** (or a vague "let me think") is an unclear reply: one clarification, then a no. The problem statement
+  escalates only exclusivity, ad reuse and out-of-brief changes, so a question never escalates.
 - A creator who names exactly the fee already on the table is treated as a clear yes to that fee.
 - Asking for less than standard: the offer is restated at standard and needs a clear yes. We never go below it.
 - "Yes, but 15k" is a counter, not an acceptance.
@@ -81,8 +82,8 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
   reported as `DUPLICATE_CREATOR_ID`. Error row numbers are CSV line numbers (header = line 1).
 
 ## What escalates (rubric review after the first live run)
-- Escalation is only for R8 (exclusivity, ad reuse) and R9 (extra deliverables, a changed deadline, a product swap), plus a
-  question with no decision attached that the system cannot answer.
+- Escalation is only for R8 (exclusivity, ad reuse) and R9 (extra deliverables, a changed deadline, a product swap).
+  Nothing else escalates: not a fee ask, not a question, not a vague reply.
 - A fee ask above max never escalates: counter once at exactly max (R3), then a polite no if they still want more.
 - The classifier used to list any extra thing a creator mentioned ("freedom for creativity", "share your past work") as an
   out-of-brief request, which escalated an ordinary over-max fee ask. `verify.ts` now keeps only R9-type requests, and the

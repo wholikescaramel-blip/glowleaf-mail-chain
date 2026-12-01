@@ -84,12 +84,12 @@ export async function runCampaign(args: {
     onSent: (r) => { emails.push({ to: r.to, subject: r.subject, body: r.body }); },
   };
 
-  async function step(r: Rec, event: Event, replyText = "") {
+  async function step(r: Rec, event: Event, replyText = "", d: ExecDeps = deps) {
     const before = r.core.state;
     const { next, actions } = transition(r.core, event);
     r.core = next;
-    if (next.state !== before) log(r.info.id, "state_changed", { from: before, to: next.state, trigger: event.type });
-    await executeActions(r, deps, actions, replyText);
+    if (next.state !== before) d.log(r.info.id, "state_changed", { from: before, to: next.state, trigger: event.type });
+    await executeActions(r, d, actions, replyText);
   }
 
   // ---- t = 0: invitations go out (R1: exactly the standard fee) ----
@@ -104,14 +104,31 @@ export async function runCampaign(args: {
     }
     queues.set(rep.inviteId, [...(queues.get(rep.inviteId) ?? []), rep]);
   }
+  // Invitations never depend on each other, so their reply chains run in parallel (6 at a time). Each chain buffers its
+  // own emails and events; they are merged afterwards in the original order, so the output is identical to a serial run.
   const seenMessages = new Set<string>();
   let auto = 0;
-  for (const [id, queue] of queues) {
-    const r = recs.get(id)!;
-    for (const rep of queue) {
+  interface Chain { id: string; items: { rep: ReplyInput; messageId: string; dup: boolean }[]; emails: CampaignResult["emails"]; events: EventRecord[] }
+  const chains: Chain[] = [...queues].map(([id, queue]) => ({
+    id, emails: [], events: [],
+    items: queue.map((rep) => {
       const messageId = rep.messageId ?? `sim-reply-${++auto}`;
-      if (seenMessages.has(messageId)) {
-        log(id, "duplicate_reply_ignored", { messageId });
+      const dup = seenMessages.has(messageId);
+      seenMessages.add(messageId);
+      return { rep, messageId, dup };
+    }),
+  }));
+
+  async function runChain(c: Chain) {
+    const r = recs.get(c.id)!;
+    const d: ExecDeps = {
+      mail,
+      log: (id, type, detail) => void c.events.push({ invitationId: id, type, atMin: 0, detail }),
+      onSent: (x) => { c.emails.push({ to: x.to, subject: x.subject, body: x.body }); },
+    };
+    for (const { rep, messageId, dup } of c.items) {
+      if (dup) {
+        d.log(c.id, "duplicate_reply_ignored", { messageId });
         continue;
       }
       let raw: ClassifierResult;
@@ -122,15 +139,23 @@ export async function runCampaign(args: {
         });
       } catch (e) {
         // Do not guess: leave the message unprocessed. In test mode it is simply treated as silence.
-        log(id, "classifier_unavailable", { messageId, message: e instanceof Error ? e.message : String(e) });
+        d.log(c.id, "classifier_unavailable", { messageId, message: e instanceof Error ? e.message : String(e) });
         continue;
       }
-      seenMessages.add(messageId);
       const result = verifyClassification(raw, rep.text);
       r.thread.push({ direction: "IN", text: rep.text });
-      log(id, "reply_classified", { messageId, text: rep.text, classifier: raw, verified: result });
-      await step(r, { type: "REPLY", result }, rep.text);
+      d.log(c.id, "reply_classified", { messageId, text: rep.text, classifier: raw, verified: result });
+      await step(r, { type: "REPLY", result }, rep.text, d);
     }
+  }
+
+  let nextChain = 0;
+  await Promise.all(Array.from({ length: Math.min(6, chains.length) }, async () => {
+    while (nextChain < chains.length) await runChain(chains[nextChain++]);
+  }));
+  for (const c of chains) {
+    events.push(...c.events);
+    emails.push(...c.emails);
   }
 
   // ---- Timers: tick at each threshold until every invitation is terminal ----

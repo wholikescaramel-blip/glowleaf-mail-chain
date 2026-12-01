@@ -131,8 +131,11 @@ describe("out-of-brief asks (R8/R9)", () => {
     expect(run([reply({ intent: "accept", other_requests: ["two extra reels"] })]).inv.state).toBe("ESCALATED");
   });
 
-  it("an unanswerable question escalates rather than guessing", () => {
-    expect(run([reply({ intent: "question" })]).inv.state).toBe("ESCALATED");
+  it("a bare question is just an unclear reply (one clarification), not an escalation", () => {
+    const { inv, actions } = run([reply({ intent: "question" })]);
+    expect(inv.state).toBe("CLARIFYING");
+    expect(actions.some((a) => a.type === "ESCALATE")).toBe(false);
+    expect(sends(actions).map((s) => s.template)).toEqual(["clarify"]);
   });
 
   it("stops negotiating once escalated", () => {

@@ -58,7 +58,7 @@ export function guardrailsFor(events: ViewEvent[], emails: ViewEmail[]): Guardra
       if (raw.requested_fee != null && ver.requested_fee == null) add("feeDropped", "A fee the classifier reported was not in the reply text, so code discarded it");
       if (typeof raw.confidence === "number" && raw.confidence < 0.6) add("lowConf", "Low classifier confidence was treated as unclear");
       if (ver.opt_out) add("optout", "Opt-out honoured: never contacted again (R12)");
-      if (ver.asks_exclusivity || ver.asks_ad_reuse || (Array.isArray(ver.other_requests) && ver.other_requests.length > 0) || ver.intent === "question") {
+      if (ver.asks_exclusivity || ver.asks_ad_reuse || (Array.isArray(ver.other_requests) && ver.other_requests.length > 0)) {
         add("escalate", "Out-of-brief request: escalated to the manager, not decided (R8/R9)");
       }
     } else if (e.type === "escalated") {

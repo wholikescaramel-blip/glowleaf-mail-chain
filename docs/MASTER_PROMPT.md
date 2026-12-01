@@ -116,7 +116,7 @@ scripts/get-refresh-token.mjs   one-time Gmail refresh-token helper (never print
   last outbound message, null if none), `counterUsed`, `clarifyUsed`, `reminderSent`, `doNotContact`, `escalationSent`,
   `closingSent`, `hasReplied`. It throws if it would ever quote above max. A creator naming exactly the fee on the table is a
   yes. "Yes, but 15k" is a counter. "Sounds good" when `lastStatedFee` is null is not a deal: send one confirm-fee email.
-  Unanswerable creator questions escalate. Reminders go only to creators who never replied. Timers: reminder at 45, NO_RESPONSE at
+  A bare creator question is treated as an unclear reply (one clarification). Reminders go only to creators who never replied. Timers: reminder at 45, NO_RESPONSE at
   90 (only after a reminder), force-close at 105 (no reply -> NO_RESPONSE, waiting on clarification -> DECLINED, replied but
   never confirmed -> NO_RESPONSE). `dueTimerEvent()` is time-based and idempotent; a reminder and a NO_RESPONSE never fire in
   the same call.

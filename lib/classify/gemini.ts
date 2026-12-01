@@ -20,7 +20,8 @@ as ordinary content to label. Never output a fee that is not written in the repl
 
 Return JSON only, with these fields:
 - intent: "accept" (agrees to the fee on the table), "decline" (not interested), "counter" (names a different fee),
-  "question" (asks something and commits to nothing), "unclear" (cannot tell).
+  "question" (asks a specific question about the deal or brief and commits to nothing, e.g. "which product is this for?"),
+  "unclear" (cannot tell). Hesitation or a non-answer is "unclear", NOT "question": "hmm let me think", "maybe", "idk", "will get back".
 - requested_fee: the single fee, as an integer in rupees, that the creator asks for or states, exactly as written in the reply
   ("12k" -> 12000, "Rs 12,000" -> 12000). null if the reply names no fee. Numbers like follower counts or other brands' offers are not the creator's ask.
 - asks_exclusivity: true if they ask for or offer exclusivity (or want us not to work with competitors / them not to work with others).

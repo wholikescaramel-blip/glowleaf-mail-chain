@@ -121,7 +121,6 @@ function onReply(inv: InvitationCore, r: ClassifierResult): TransitionResult {
   if (r.asks_exclusivity && inv.brief.exclusivity === "silent") reasons.push("asks for exclusivity");
   if (r.asks_ad_reuse && inv.brief.adReuse === "silent") reasons.push("asks for the right to reuse content in ads");
   for (const o of r.other_requests) reasons.push(`asks: ${o}`);
-  if (r.intent === "question") reasons.push("asked a question the system cannot answer");
   if (reasons.length > 0) return escalate(b, `Creator ${reasons.join("; ")}`);
 
   switch (r.intent) {
