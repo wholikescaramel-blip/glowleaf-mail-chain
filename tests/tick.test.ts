@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Classify } from "../lib/campaign";
+import { UNCLEAR } from "../lib/classify/schema";
 import { getClassifier } from "../lib/classify";
 import type { Db } from "../lib/db/client";
 import * as schema from "../lib/db/schema";
@@ -189,6 +190,25 @@ describe("tick (Postgres, PGlite)", () => {
     expect(await inv("INV-001")).toMatchObject({ state: "CONFIRMED", agreedFee: 14000, counterUsed: true });
     const types = (await db.select().from(schema.events)).map((e) => e.type);
     expect(types).toEqual(expect.arrayContaining(["run_started", "reply_classified", "state_changed", "summary_sent"]));
+  });
+
+  it("saves the creative-freedom flag, and flags instead of confirming once the fee works", async () => {
+    await startRun(db, { invitations: roster(1), timing: DEFAULT_TIMING, now: T0 });
+    await tick(deps(T0));
+    const labels = [
+      { ...UNCLEAR, intent: "counter" as const, requested_fee: 20000, asks_creative_control: true, confidence: 0.95 },
+      { ...UNCLEAR, intent: "accept" as const, confidence: 0.95 },
+    ];
+    let k = 0;
+    const stub: Classify = async () => labels[k++];
+    reply(1, "I want 20000 and creative freedom");
+    await tick(deps(at(1), { classify: stub }));
+    expect(await inv("INV-001")).toMatchObject({ state: "PENDING", creativeAsk: true, counterUsed: true });
+    reply(1, "ok that works");
+    await tick(deps(at(2), { classify: stub }));
+    expect(await inv("INV-001")).toMatchObject({ state: "ESCALATED", agreedFee: null, creativeAsk: true });
+    expect(mail.sent.filter((m) => m.subject === "ESCALATION [INV-001]")).toHaveLength(1);
+    expect(sentTo("c1@example.com").some((s) => s.includes("Confirmed"))).toBe(false);
   });
 
   it("backoff grows and is capped", () => {

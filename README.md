@@ -72,6 +72,7 @@ claimed under a run lock guarded by `summary_sent_at IS NULL`. So overlapping ti
 | R7 | A deal needs a clear yes to **one specific fee** ("sounds good" only counts if our last email stated one fee) | `last_stated_fee` |
 | R8 | Exclusivity or ad reuse, brief silent: neither agree nor refuse, escalate | `transition.ts`, `lib/brief.ts` |
 | R9 | Extra deliverables, deadline change, product swap: escalate | `verify.ts` (R9 filter), `transition.ts` |
+| (creative freedom) | Money first. If the fee works but they also want creative freedom, flag it for the manager instead of confirming; if the fee does not work, reject | `creative_ask`, `transition.ts` |
 | R10 | Unclear reply: one clarification, then treated as a no | `clarify_used` |
 | R11 | Silent: one reminder, then NO_RESPONSE, never contacted again | `lib/timing.ts`, `reminder_sent` |
 | R12 | Opt-out: never emailed again, not even a goodbye | `do_not_contact`, enforced inside `sendEmail()` |

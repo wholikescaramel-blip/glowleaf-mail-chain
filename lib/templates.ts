@@ -78,8 +78,8 @@ export function counterAtMax(s: CreatorSlots, maxFee: number): Rendered {
     body: [
       `Hi ${s.creatorName},`,
       "",
-      `Thank you for sharing your rate. The most we can offer for this collaboration is ${formatFee(maxFee)}.`,
-      "If that works for you, please reply with a clear yes.",
+      `Thank you for sharing your rate. Unfortunately that is above what we can do for this collaboration. The most we can offer is ${formatFee(maxFee)}.`,
+      "Is there any chance it could work for you within that range? If so, please reply with a clear yes.",
       "",
       sign,
     ].join("\n"),

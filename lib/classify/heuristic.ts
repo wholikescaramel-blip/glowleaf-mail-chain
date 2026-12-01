@@ -11,6 +11,7 @@ const OTHER_REQS: [RegExp, string][] = [
   [/\b(extend|change|move|push)\b.{0,25}\bdeadline|\bdeadline\b.{0,25}\b(extend|change|move|push)/i, "changed deadline"],
   [/\b(swap|replace|different|another)\s+(the\s+)?product/i, "product swap"],
 ];
+const CREATIVE = /creative (freedom|control|liberty)|freedom (for|to|in|of) (my )?(creativ|style|content)|my own (way|style)|my way of making/i;
 const DECLINE = /\b(not interested|no thanks|no thank you|pass|decline|can'?t do|cannot|unable|won'?t|not available|nahi|nahin)\b|^\s*no\b/i;
 const ACCEPT = /\b(yes|yep|yeah|sure|ok(ay)?|sounds good|deal|agreed?|accept(ed)?|confirmed?|done|works for me|let'?s do it|haan|ha|theek hai|thik hai|chalega|pakka|badhiya)\b/i;
 
@@ -42,6 +43,7 @@ export function heuristicClassify(replyText: string): ClassifierResult {
     requested_fee: intent === "counter" ? requested : null,
     asks_exclusivity: EXCLUSIVITY.test(text),
     asks_ad_reuse: AD_REUSE.test(text),
+    asks_creative_control: CREATIVE.test(text),
     other_requests: other,
     opt_out,
     confidence,

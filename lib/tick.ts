@@ -55,7 +55,7 @@ const coreOf = (r: InvRow): InvitationCore => ({
   id: r.id, standardFee: r.standardFee, maxFee: r.maxFee, state: r.state as State, agreedFee: r.agreedFee,
   offeredFee: r.offeredFee, lastStatedFee: r.lastStatedFee, counterUsed: r.counterUsed, clarifyUsed: r.clarifyUsed,
   reminderSent: r.reminderSent, doNotContact: r.doNotContact, escalationSent: r.escalationSent,
-  closingSent: r.closingSent, hasReplied: r.hasReplied, escalationReason: r.escalationReason,
+  closingSent: r.closingSent, hasReplied: r.hasReplied, creativeAsk: r.creativeAsk, escalationReason: r.escalationReason,
   brief: briefTerms(infoOf(r)),
 });
 
@@ -104,7 +104,7 @@ async function save(tx: Tx, runId: string, c: InvitationCtx, now: Date, sentAny:
   await tx.update(invitations).set({
     state: k.state, agreedFee: k.agreedFee, offeredFee: k.offeredFee, lastStatedFee: k.lastStatedFee,
     counterUsed: k.counterUsed, clarifyUsed: k.clarifyUsed, reminderSent: k.reminderSent, doNotContact: k.doNotContact,
-    escalationSent: k.escalationSent, closingSent: k.closingSent, hasReplied: k.hasReplied, escalationReason: k.escalationReason,
+    escalationSent: k.escalationSent, closingSent: k.closingSent, hasReplied: k.hasReplied, creativeAsk: k.creativeAsk, escalationReason: k.escalationReason,
     gmailThreadId: c.threadId, ...(sentAny ? { lastOutboundAt: now } : {}), ...extra,
   }).where(and(eq(invitations.runId, runId), eq(invitations.id, c.info.id)));
 }

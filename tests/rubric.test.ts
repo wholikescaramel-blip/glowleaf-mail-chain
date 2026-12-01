@@ -137,3 +137,61 @@ describe("reading the brief", () => {
     expect(briefTerms({}).exclusivity).toBe("silent");
   });
 });
+
+describe("creative freedom: money first, then flag it (the live-run INV-007 case)", () => {
+  const first = "Fee is below par I charge atleast 25K for 1 reel, My way of making reels would be different, will need freedom for creativity";
+  const ask = label({ intent: "counter", requested_fee: 25000, asks_creative_control: true });
+
+  it("over the max: counter at the max, worded as 'could it work within that range?', no escalation yet", async () => {
+    const out = await run(8000, 11000, [first], [ask]);
+    expect(out.emails.some((e) => e.subject.startsWith("ESCALATION"))).toBe(false);
+    const counter = creatorMail(out).find((e) => e.subject.endsWith("Our best offer"))!;
+    expect(counter.body).toContain("₹11,000");
+    expect(counter.body).toMatch(/within that range/);
+    expect(counter.body).not.toMatch(/25,?000|25K/i); // their ask is never repeated back
+  });
+
+  it("they then say the range works: NOT confirmed, flagged as needs-your-decision for the creative freedom", async () => {
+    const out = await run(8000, 11000, [first, "ok, 11000 works for me"], [ask, label({ intent: "accept" })]);
+    const inv = out.invitations[0];
+    expect(inv.state).toBe("ESCALATED");
+    expect(inv.agreedFee).toBeNull(); // no deal until the manager decides
+    expect(inv.escalationReason).toBe("Creator agreed to ₹11,000 but also wants creative freedom over the content");
+    expect(out.emails.filter((e) => e.subject === "ESCALATION [INV-001]")).toHaveLength(1);
+    expect(creatorMail(out).map((e) => e.subject)).toEqual([
+      "[INV-001] Collaboration with Glowleaf", "[INV-001] Our best offer", "[INV-001] Re: your reply",
+    ]);
+    expect(out.emails.some((e) => /Confirmed:/.test(e.subject))).toBe(false);
+    expect(out.summary.body).toBe("INV-001 | ESCALATED | -");
+  });
+
+  it("they still want more than the max: rejected, creative freedom never reaches the manager", async () => {
+    const out = await run(8000, 11000, [first, "no, 25K minimum"], [ask, label({ intent: "counter", requested_fee: 25000 })]);
+    expect(out.invitations[0].state).toBe("DECLINED");
+    expect(out.emails.some((e) => e.subject.startsWith("ESCALATION"))).toBe(false);
+    expect(creatorMail(out).map((e) => e.subject)).toContain("[INV-001] Thank you");
+  });
+
+  it("fee already fine on the first reply: still flagged rather than confirmed", async () => {
+    const out = await run(10000, 14000, ["Sounds good, but I need creative freedom"], [label({ intent: "accept", asks_creative_control: true })]);
+    expect(out.invitations[0]).toMatchObject({ state: "ESCALATED", agreedFee: null });
+    expect(out.invitations[0].escalationReason).toContain("agreed to ₹10,000");
+  });
+
+  it("the flag is remembered across replies, and plain deals are unaffected", () => {
+    const core = newInvitationCore({ id: "INV-001", standardFee: 10000, maxFee: 14000 });
+    const a = transition(core, { type: "REPLY", result: label({ intent: "counter", requested_fee: 12000, asks_creative_control: true }) });
+    expect(a.next.creativeAsk).toBe(true);
+    expect(a.next.state).toBe("PENDING");
+    const b = transition(a.next, { type: "REPLY", result: label({ intent: "accept" }) });
+    expect(b.next.state).toBe("ESCALATED");
+    const plain = transition(newInvitationCore({ id: "INV-002", standardFee: 10000, maxFee: 14000 }), { type: "REPLY", result: label({ intent: "accept" }) });
+    expect(plain.next).toMatchObject({ state: "CONFIRMED", agreedFee: 10000 });
+  });
+
+  it("the offline classifier also spots it", async () => {
+    const { heuristicClassify } = await import("../lib/classify/heuristic");
+    expect(heuristicClassify(first).asks_creative_control).toBe(true);
+    expect(heuristicClassify("Sure, 10k works").asks_creative_control).toBe(false);
+  });
+});

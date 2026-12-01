@@ -42,7 +42,7 @@ interface Row {
   id: string; creatorName: string; creatorEmail: string; state: string; agreedFee: number | null;
   standardFee: number; maxFee: number; offeredFee: number;
   counterUsed: boolean; clarifyUsed: boolean; reminderSent: boolean; doNotContact: boolean;
-  hasReplied: boolean; inviteSent: boolean; escalationReason: string | null;
+  hasReplied: boolean; inviteSent: boolean; escalationReason: string | null; creativeAsk?: boolean;
 }
 interface Ev { invitationId: string | null; type: string; detail: Record<string, unknown> }
 
@@ -77,9 +77,10 @@ export function reasonFor(r: Row, events: Ev[]): string {
       if (!r.inviteSent) return "Invitation not sent yet.";
       if (!r.hasReplied) return r.reminderSent ? "Reminder sent. Waiting for a reply." : "Invitation sent. Waiting for a reply.";
       if (r.state === "CLARIFYING") return "We asked them to clarify. Waiting for their answer.";
-      if (r.counterUsed) return `We offered our best, ${rupees(r.maxFee)}. Waiting for a clear yes.`;
-      if (r.offeredFee !== r.standardFee) return `Asked for ${rupees(r.offeredFee)}. Waiting for their yes.`;
-      return "In conversation.";
+      const more = r.creativeAsk ? " They also want creative freedom, which we'll flag once the fee is settled." : "";
+      if (r.counterUsed) return `We offered our best, ${rupees(r.maxFee)}. Waiting for a clear yes.${more}`;
+      if (r.offeredFee !== r.standardFee) return `Asked for ${rupees(r.offeredFee)}. Waiting for their yes.${more}`;
+      return `In conversation.${more}`;
   }
 }
 

@@ -41,6 +41,7 @@ export const invitations = pgTable(
     escalationSent: boolean("escalation_sent").notNull().default(false),
     closingSent: boolean("closing_sent").notNull().default(false),
     hasReplied: boolean("has_replied").notNull().default(false),
+    creativeAsk: boolean("creative_ask").notNull().default(false),
     inviteSent: boolean("invite_sent").notNull().default(false),
     gmailThreadId: text("gmail_thread_id"),
     escalationReason: text("escalation_reason"),

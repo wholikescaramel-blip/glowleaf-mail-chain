@@ -1,6 +1,7 @@
 // The deterministic brain. Pure: (invitation, event) -> { next, actions }. No I/O, no clock, no LLM.
 // Precedence when rules collide: R12 opt-out > R8/R9 escalation > R4 fee ceiling > R7 clear-yes > R3 > R10 > R11.
 import type { ClassifierResult } from "../classify/schema";
+import { formatFee } from "../fees";
 import {
   isTerminal,
   type Action,
@@ -48,6 +49,10 @@ function escalate(b: Builder, reason: string): TransitionResult {
 }
 
 function confirmDeal(b: Builder, fee: number): TransitionResult {
+  // Fee first, creativity second: a fee that works is not a deal while they also want creative freedom. The manager decides.
+  if (b.next.creativeAsk) {
+    return escalate(b, `Creator agreed to ${formatFee(fee)} but also wants creative freedom over the content`);
+  }
   b.setState("CONFIRMED");
   b.next.agreedFee = fee;
   b.send("deal_confirmed", fee);
@@ -122,6 +127,8 @@ function onReply(inv: InvitationCore, r: ClassifierResult): TransitionResult {
   if (r.asks_ad_reuse && inv.brief.adReuse === "silent") reasons.push("asks for the right to reuse content in ads");
   for (const o of r.other_requests) reasons.push(`asks: ${o}`);
   if (reasons.length > 0) return escalate(b, `Creator ${reasons.join("; ")}`);
+
+  if (r.asks_creative_control) b.next.creativeAsk = true;
 
   switch (r.intent) {
     case "decline":

@@ -1,0 +1,1 @@
+ALTER TABLE "invitations" ADD COLUMN "creative_ask" boolean DEFAULT false NOT NULL;

@@ -97,3 +97,14 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
   unprocessed and retries with backoff (30 s doubling, capped at 10 min).
 - Model fallback: `GEMINI_FALLBACK_MODELS` (comma separated) are tried in order when the primary model returns 429 or 5xx.
   Each model has its own capacity and free-tier quota, so this both survives an overloaded model and spreads the load.
+
+## Creative freedom (decided after the second live run)
+- A creator who asks for creative freedom over how they make the content ("I need freedom for creativity") is not rejected
+  and not escalated straight away. Money comes first: the fee rules run as normal (R2/R3). The ask is remembered
+  (`invitations.creative_ask`).
+- If the fee then works out (they accept the standard fee, a fee within the maximum, or our counter at the maximum), the deal is
+  **not** confirmed. The invitation is flagged ESCALATED with "Creator agreed to ₹X but also wants creative freedom over the
+  content", and the manager decides. If the fee does not work out (still above the maximum after the one counter), they are
+  rejected and the creative-freedom ask never reaches the manager.
+- The counter at the maximum is worded as "Is there any chance it could work for you within that range?". It states only the
+  maximum, never the creator's own ask (R4).

@@ -25,6 +25,8 @@ export interface InvitationCore {
   escalationSent: boolean;
   closingSent: boolean;
   hasReplied: boolean;
+  /** They asked for creative freedom. Decided only once a fee is agreed: then it is flagged for the manager. */
+  creativeAsk: boolean;
   escalationReason: string | null;
   /** What the brief says about exclusivity and ad reuse (derived from the roster text, not stored). */
   brief: BriefTerms;
@@ -70,6 +72,7 @@ export function newInvitationCore(init: { id: string; standardFee: number; maxFe
     escalationSent: false,
     closingSent: false,
     hasReplied: false,
+    creativeAsk: false,
     escalationReason: null,
     brief: init.brief ?? SILENT_BRIEF,
   };
