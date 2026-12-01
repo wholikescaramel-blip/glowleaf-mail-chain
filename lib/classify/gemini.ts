@@ -60,6 +60,8 @@ async function generateWithRetry(generate: GenerateFn, args: Parameters<Generate
       return await generate(args);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Gemini request failed";
+      // Every model is rate limited or down right now: waiting 1-2 seconds would not change that. Fail fast.
+      if (e instanceof AllModelsCoolingDown) throw new ClassifierUnavailableError(msg);
       if (i >= delaysMs.length || !TRANSIENT.test(msg)) throw new ClassifierUnavailableError(msg);
       await sleep(delaysMs[i]);
     }
@@ -83,20 +85,47 @@ export function makeGeminiClassifier(generate: GenerateFn, opts: { retryDelaysMs
   };
 }
 
+/** Raised when every configured model is cooling down after a rate limit or an outage. */
+export class AllModelsCoolingDown extends Error {}
+
+/** model -> time (ms since epoch) until which it should not be called again. Shared by every request in this process. */
+export type Cooldowns = Map<string, number>;
+const sharedCooldowns: Cooldowns = new Map();
+
+/** How long to leave a model alone after it failed: the retry delay Google reports, else a sensible default. */
+export function cooldownMs(message: string): number {
+  const asked = message.match(/retry in ([\d.]+)s/i);
+  if (asked) return Math.ceil(Number(asked[1]) * 1000) + 1000;
+  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(message)) return 30_000;
+  if (/\b(500|502|503|504)\b|UNAVAILABLE/i.test(message)) return 15_000;
+  return 60_000; // permanent (bad key, unknown model)
+}
+
 /**
- * Try each model in order. A model that is overloaded or rate limited (429/5xx) hands over to the next one; every Gemini
- * model has its own capacity and its own free-tier quota, so a fallback list both survives an outage and spreads the load.
- * A permanent error (bad key, unknown model) on a fallback is skipped too, but if every model fails the last error is thrown.
+ * Try each model in order. A model that is overloaded or rate limited hands over to the next one AND is skipped for a while,
+ * so a burst of replies does not keep hammering (and waiting on) a model that is already refusing. Every Gemini model has its
+ * own capacity and its own free-tier quota, so a fallback list both survives an outage and spreads the load.
+ * If every model is cooling down this fails immediately (AllModelsCoolingDown) so the caller can fall back or retry later.
  */
-export async function withModelFallback(models: string[], call: (model: string) => Promise<string>): Promise<string> {
+export async function withModelFallback(
+  models: string[],
+  call: (model: string) => Promise<string>,
+  cooldowns: Cooldowns = sharedCooldowns,
+  now: () => number = Date.now,
+): Promise<string> {
   let last: unknown = new Error("No Gemini model configured");
+  let tried = 0;
   for (const model of models) {
+    if ((cooldowns.get(model) ?? 0) > now()) continue;
+    tried++;
     try {
       return await call(model);
     } catch (e) {
       last = e;
+      cooldowns.set(model, now() + cooldownMs(e instanceof Error ? e.message : String(e)));
     }
   }
+  if (tried === 0 && models.length > 0) throw new AllModelsCoolingDown("429 All Gemini models are rate limited or unavailable right now");
   throw last;
 }
 

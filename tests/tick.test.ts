@@ -211,6 +211,28 @@ describe("tick (Postgres, PGlite)", () => {
     expect(sentTo("c1@example.com").some((s) => s.includes("Confirmed"))).toBe(false);
   });
 
+  it("with no run waiting on a reply, the tick does not touch Gmail at all", async () => {
+    let polls = 0;
+    const spy = Object.assign(Object.create(Object.getPrototypeOf(mail)), mail, { poll: async () => { polls++; return []; } }) as FakeMailProvider;
+    await tick(deps(T0, { mail: spy }));
+    expect(polls).toBe(0);
+  });
+
+  it("a Gmail error (rate limit) never stops reminders, closes or the summary", async () => {
+    await startRun(db, { invitations: roster(2), timing: DEFAULT_TIMING, now: T0 });
+    await tick(deps(T0));
+    const broken = Object.assign(Object.create(Object.getPrototypeOf(mail)), mail, {
+      poll: async () => { throw new Error("Quota exceeded for quota metric 'Total Query Cost'"); },
+    }) as FakeMailProvider;
+    const r1 = await tick(deps(at(45), { mail: broken }));
+    expect(r1.pollError).toMatch(/Quota exceeded/);
+    expect(r1.timerEvents).toBe(2); // both reminders still went out
+    const r2 = await tick(deps(at(90), { mail: broken })); // both silent creators close here, so the summary goes out here
+    const r3 = await tick(deps(at(105), { mail: broken }));
+    expect(r2.summariesSent + r3.summariesSent).toBe(1); // and it arrives on time, exactly once
+    expect(mail.sent.filter((m) => m.subject === "Creator outreach summary")).toHaveLength(1);
+  });
+
   it("backoff grows and is capped", () => {
     expect([1, 2, 3, 10].map(backoffMs)).toEqual([30_000, 60_000, 120_000, 600_000]);
   });

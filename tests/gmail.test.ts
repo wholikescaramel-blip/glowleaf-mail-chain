@@ -23,12 +23,13 @@ class FakeGmail implements GmailLike {
     this.sent.push({ raw, threadId });
     return { id: `g${this.sent.length}`, threadId: threadId ?? `thread-${this.sent.length}` };
   }
+  gets: string[] = [];
   async list(q: string, token?: string) {
     this.queries.push(q);
-    const ids = [...this.messages.keys()];
-    return token ? { ids: ids.slice(2) } : { ids: ids.slice(0, 2), next: ids.length > 2 ? "p2" : undefined };
+    const all = [...this.messages.values()].map((m) => ({ id: m.id, threadId: m.threadId }));
+    return token ? { items: all.slice(2) } : { items: all.slice(0, 2), next: all.length > 2 ? "p2" : undefined };
   }
-  async get(id: string) { return this.messages.get(id)!; }
+  async get(id: string) { this.gets.push(id); return this.messages.get(id)!; }
 }
 
 describe("buildRawMessage", () => {
@@ -83,6 +84,21 @@ describe("GmailProvider", () => {
     expect(first).toEqual(["a", "c"]);
     expect(second).toEqual(first); // same IDs every time: the caller's UNIQUE(provider_message_id) makes handling idempotent
     expect(api.queries[0]).toContain("in:inbox -from:g@x.com");
+  });
+
+  it("downloads only new messages in our own threads (a whole mailbox every minute exhausts Gmail's quota)", async () => {
+    const api = new FakeGmail();
+    api.messages.set("a", msg({ id: "a", threadId: "t-ours" }));
+    api.messages.set("b", msg({ id: "b", threadId: "t-stranger", from: "Someone <someone@example.com>", subject: "newsletter" }));
+    api.messages.set("c", msg({ id: "c", threadId: "t-ours" }));
+    api.messages.set("d", msg({ id: "d", threadId: "t-other-spam" }));
+    const p = new GmailProvider(api, "g@x.com");
+    const got = await p.poll({ threadIds: new Set(["t-ours"]), knownIds: new Set(["a"]) });
+    expect(got.map((m) => m.messageId)).toEqual(["c"]);
+    expect(api.gets).toEqual(["c"]); // "a" already stored, "b" and "d" are not ours: never downloaded
+    api.gets.length = 0;
+    expect(await p.poll({ threadIds: new Set() })).toEqual([]);
+    expect(api.gets).toEqual([]);
   });
 
   it("is only reachable for sending through the guarded sendEmail()", async () => {

@@ -1,4 +1,4 @@
-import type { InboundMail, MailProvider, OutboundMail, SentMail } from "./MailProvider";
+import type { InboundMail, MailProvider, OutboundMail, PollOptions, SentMail } from "./MailProvider";
 
 /** In-memory provider for tests and test mode. Records everything sent; inbound mail is queued by the caller. */
 export class FakeMailProvider implements MailProvider {
@@ -17,7 +17,7 @@ export class FakeMailProvider implements MailProvider {
     this.inbox.push(mail);
   }
 
-  async poll(): Promise<InboundMail[]> {
+  async poll(_opts?: PollOptions): Promise<InboundMail[]> {
     const out = this.inbox;
     this.inbox = [];
     return out;

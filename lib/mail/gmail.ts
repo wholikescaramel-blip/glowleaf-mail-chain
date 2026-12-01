@@ -1,12 +1,12 @@
 // Gmail adapter behind MailProvider. Transport only: it never decides anything and is reachable
 // for sending only through sendEmail(). Dedupe is by provider message ID (the caller stores it UNIQUE).
 import { google } from "googleapis";
-import type { InboundMail, MailProvider, OutboundMail, SentMail } from "./MailProvider";
+import type { InboundMail, MailProvider, OutboundMail, PollOptions, SentMail } from "./MailProvider";
 
 /** The few Gmail calls we use, so the adapter can be tested without the network. */
 export interface GmailLike {
   send(raw: string, threadId?: string | null): Promise<{ id: string; threadId: string }>;
-  list(query: string, pageToken?: string): Promise<{ ids: string[]; next?: string }>;
+  list(query: string, pageToken?: string): Promise<{ items: { id: string; threadId: string }[]; next?: string }>;
   get(id: string): Promise<GmailMessage>;
 }
 
@@ -85,20 +85,28 @@ export class GmailProvider implements MailProvider {
     return { messageId: res.id, threadId: res.threadId };
   }
 
-  /** Inbox messages from others in the lookback window. Idempotent: the caller dedupes by messageId. */
-  async poll(): Promise<InboundMail[]> {
+  /**
+   * Inbox messages from others in the lookback window. Listing ids is cheap; downloading each message is not (a whole
+   * mailbox re-downloaded every minute exhausts Gmail's per-minute quota). So only messages inside our own threads that
+   * we have not stored yet are downloaded. Idempotent: the caller still dedupes by messageId.
+   */
+  async poll(opts: PollOptions = {}): Promise<InboundMail[]> {
     const me = this.sender.toLowerCase();
     const query = `in:inbox -from:${me} newer_than:${this.lookbackDays}d`;
-    const ids: string[] = [];
+    const wanted: string[] = [];
     let token: string | undefined;
     for (let page = 0; page < 5; page++) {
       const r = await this.api.list(query, token);
-      ids.push(...r.ids);
+      for (const m of r.items) {
+        if (opts.knownIds?.has(m.id)) continue;
+        if (opts.threadIds && !opts.threadIds.has(m.threadId)) continue;
+        wanted.push(m.id);
+      }
       if (!r.next) break;
       token = r.next;
     }
     const out: InboundMail[] = [];
-    for (const id of ids) {
+    for (const id of wanted) {
       const inbound = toInbound(await this.api.get(id));
       if (inbound.from !== me) out.push(inbound);
     }
@@ -135,7 +143,10 @@ export function createGmailApi(env: Record<string, string | undefined> = process
     },
     async list(q, pageToken) {
       const r = await gmail.users.messages.list({ userId: "me", q, pageToken, maxResults: 100 });
-      return { ids: (r.data.messages ?? []).map((m) => m.id!).filter(Boolean), next: r.data.nextPageToken ?? undefined };
+      return {
+        items: (r.data.messages ?? []).filter((m) => m.id).map((m) => ({ id: m.id!, threadId: m.threadId ?? "" })),
+        next: r.data.nextPageToken ?? undefined,
+      };
     },
     async get(id) {
       const r = await gmail.users.messages.get({ userId: "me", id, format: "full" });

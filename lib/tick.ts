@@ -36,6 +36,8 @@ export interface TickReport {
   deferred: number; // classifier unavailable: left unprocessed, retried later
   timerEvents: number;
   summariesSent: number;
+  /** Set when Gmail could not be read this round (rate limit, outage). The rest of the tick still ran. */
+  pollError: string | null;
 }
 
 const minutes = (a: Date, b: Date) => (a.getTime() - b.getTime()) / 60000;
@@ -162,13 +164,23 @@ async function sendPendingInvites(d: TickDeps, now: Date): Promise<number> {
   return sent;
 }
 
-async function ingest(d: TickDeps, now: Date): Promise<number> {
-  const inbound = await d.mail.poll();
-  if (inbound.length === 0) return 0;
+async function ingest(d: TickDeps, now: Date): Promise<{ count: number; pollError: string | null }> {
   const active = await d.db.select({
     runId: invitations.runId, id: invitations.id, threadId: invitations.gmailThreadId, creatorEmail: invitations.creatorEmail,
   }).from(invitations).innerJoin(runs, eq(runs.id, invitations.runId))
     .where(eq(runs.status, "RUNNING")).orderBy(desc(runs.createdAt));
+  if (active.length === 0) return { count: 0, pollError: null }; // nothing is waiting on a reply: do not touch Gmail at all
+
+  const threadIds = new Set(active.map((a) => a.threadId).filter((t): t is string => !!t));
+  const stored = await d.db.select({ id: messages.providerMessageId }).from(messages)
+    .where(and(eq(messages.direction, "IN"), inArray(messages.runId, [...new Set(active.map((a) => a.runId))])));
+  let inbound;
+  try {
+    inbound = await d.mail.poll({ threadIds, knownIds: new Set(stored.map((s) => s.id)) });
+  } catch (e) {
+    // Gmail is rate limited or down. Replies wait for the next tick; reminders, closes and the summary must still run.
+    return { count: 0, pollError: e instanceof Error ? e.message : String(e) };
+  }
   let n = 0;
   for (const mail of inbound) {
     const hit = matchInvitation(mail, active);
@@ -179,7 +191,7 @@ async function ingest(d: TickDeps, now: Date): Promise<number> {
     }).onConflictDoNothing().returning({ id: messages.id }); // duplicate delivery: no row, nothing to do
     if (res.length) n++;
   }
-  return n;
+  return { count: n, pollError: null };
 }
 
 async function processMessages(d: TickDeps, now: Date): Promise<{ processed: number; deferred: number }> {
@@ -313,9 +325,9 @@ async function sendSummaries(d: TickDeps, now: Date): Promise<number> {
 export async function tick(d: TickDeps): Promise<TickReport> {
   const now = (d.now ?? (() => new Date()))();
   const invitesSent = await sendPendingInvites(d, now);
-  const ingested = await ingest(d, now);
+  const { count: ingested, pollError } = await ingest(d, now);
   const { processed, deferred } = await processMessages(d, now);
   const timerEvents = await runTimers(d, now);
   const summariesSent = await sendSummaries(d, now);
-  return { invitesSent, ingested, processed, deferred, timerEvents, summariesSent };
+  return { invitesSent, ingested, processed, deferred, timerEvents, summariesSent, pollError };
 }

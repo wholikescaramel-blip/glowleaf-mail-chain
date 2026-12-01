@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runCampaign } from "../lib/campaign";
-import { ClassifierUnavailableError, makeGeminiClassifier, withModelFallback, type GenerateFn } from "../lib/classify/gemini";
+import { AllModelsCoolingDown, ClassifierUnavailableError, cooldownMs, makeGeminiClassifier, withModelFallback, type GenerateFn } from "../lib/classify/gemini";
 import { heuristicClassify } from "../lib/classify/heuristic";
 import { getClassifier } from "../lib/classify";
 import { ClassifierResultSchema } from "../lib/classify/schema";
@@ -21,16 +21,49 @@ describe("model fallback", () => {
       if (m === "a") throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
       if (m === "b") throw new Error('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}');
       return "from-" + m;
-    });
+    }, new Map());
     expect(text).toBe("from-c");
     expect(tried).toEqual(["a", "b", "c"]);
   });
 
   it("does not call later models when the first succeeds, and throws the last error if all fail", async () => {
     const tried: string[] = [];
-    expect(await withModelFallback(["a", "b"], async (m) => { tried.push(m); return "ok"; })).toBe("ok");
+    expect(await withModelFallback(["a", "b"], async (m) => { tried.push(m); return "ok"; }, new Map())).toBe("ok");
     expect(tried).toEqual(["a"]);
-    await expect(withModelFallback(["a", "b"], async (m) => { throw new Error("down " + m); })).rejects.toThrow("down b");
+    await expect(withModelFallback(["a", "b"], async (m) => { throw new Error("down " + m); }, new Map())).rejects.toThrow("down b");
+  });
+});
+
+describe("rate-limit cooldowns", () => {
+  it("skips a model that just refused, and fails fast when every model is cooling down", async () => {
+    const cd = new Map<string, number>();
+    let clock = 1_000;
+    const calls: string[] = [];
+    const call = async (m: string) => { calls.push(m); if (m === "a") throw new Error('{"error":{"code":429,"message":"Please retry in 21.2s"}}'); return "ok-" + m; };
+    expect(await withModelFallback(["a", "b"], call, cd, () => clock)).toBe("ok-b");
+    expect(await withModelFallback(["a", "b"], call, cd, () => clock)).toBe("ok-b");
+    expect(calls).toEqual(["a", "b", "b"]); // "a" was not called again while cooling down
+    await expect(withModelFallback(["a"], call, cd, () => clock)).rejects.toBeInstanceOf(AllModelsCoolingDown);
+    expect(calls).toEqual(["a", "b", "b"]); // and nothing was called at all
+    clock += 30_000; // the cooldown (21.2s + 1s) has passed
+    await expect(withModelFallback(["a"], call, cd, () => clock)).rejects.toThrow(/429/); // tried again, still refused
+    expect(calls).toEqual(["a", "b", "b", "a"]);
+  });
+
+  it("uses the delay Google reports, with sensible defaults", () => {
+    expect(cooldownMs("Please retry in 21.174746476s")).toBe(22_175); // 21.17s rounded up, plus a 1s margin
+    expect(cooldownMs('{"code":429,"status":"RESOURCE_EXHAUSTED"}')).toBe(30_000);
+    expect(cooldownMs('{"code":503,"status":"UNAVAILABLE"}')).toBe(15_000);
+    expect(cooldownMs("API key not valid")).toBe(60_000);
+  });
+
+  it("the classifier surfaces 'all models cooling down' at once, with no retry sleeps", async () => {
+    let calls = 0;
+    const gen: GenerateFn = async () => { calls++; throw new AllModelsCoolingDown("429 All Gemini models are rate limited"); };
+    const t0 = Date.now();
+    await expect(makeGeminiClassifier(gen, { retryDelaysMs: [5_000, 5_000] })(input)).rejects.toBeInstanceOf(ClassifierUnavailableError);
+    expect(calls).toBe(1);
+    expect(Date.now() - t0).toBeLessThan(1_000);
   });
 });
 

@@ -18,8 +18,14 @@ export interface InboundMail {
   body: string;
 }
 
+export interface PollOptions {
+  threadIds?: Set<string>;
+  knownIds?: Set<string>;
+}
+
 /** Transport only. Decisions, guards and templates live elsewhere; only sendEmail() may call send(). */
 export interface MailProvider {
   send(mail: OutboundMail): Promise<SentMail>;
-  poll(): Promise<InboundMail[]>;
+  /** Newly arrived mail. `threadIds` limits it to our own conversations; `knownIds` are messages we already stored. */
+  poll(opts?: PollOptions): Promise<InboundMail[]>;
 }
