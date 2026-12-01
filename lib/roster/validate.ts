@@ -58,7 +58,7 @@ export const EMAIL_RE = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+$/;
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-const CREATOR_COLS = {
+export const CREATOR_COLS = {
   id: ["id", "creatorid", "creatorcode"],
   name: ["name", "creatorname", "fullname"],
   email: ["email", "emailaddress", "creatoremail", "mail"],
@@ -67,7 +67,7 @@ const CREATOR_COLS = {
   maxFee: ["maxfee", "maximumfee", "maximumapprovedfee", "maxapprovedfee", "approvedmaxfee", "maxapproved", "maxapprovedrate"],
 } as const;
 
-const INVITE_COLS = {
+export const INVITE_COLS = {
   id: ["inviteid", "invitationid", "invite", "invitation", "id", "invid"],
   creator: ["creator", "creatorid", "creatorcode"],
   campaign: ["campaign", "campaignname"],
@@ -84,7 +84,7 @@ const SHEET_NAMES = {
 
 type ColumnMap<K extends string> = Partial<Record<K, string>>;
 
-function mapColumns<K extends string>(headers: string[], spec: Record<K, readonly string[]>): ColumnMap<K> {
+export function mapColumns<K extends string>(headers: string[], spec: Record<K, readonly string[]>): ColumnMap<K> {
   const out: ColumnMap<K> = {};
   for (const key of Object.keys(spec) as K[]) {
     const found = headers.find((h) => spec[key].includes(squash(h)));
@@ -150,7 +150,7 @@ export function validateRoster(roster: RawRoster): ValidationResult {
   if (creatorsSheet && creatorColsOk) {
     creatorsSheet.rows.forEach((row, i) => {
       if (isBlankRow(row)) return;
-      const rowNo = i + 2;
+      const rowNo = creatorsSheet.rowNumbers?.[i] ?? i + 2;
       const id = get(row, cCols.id);
       const label = id || `on row ${rowNo}`;
       if (!id) {
@@ -194,7 +194,7 @@ export function validateRoster(roster: RawRoster): ValidationResult {
   if (invitesSheet && inviteColsOk) {
     invitesSheet.rows.forEach((row, i) => {
       if (isBlankRow(row)) return;
-      const rowNo = i + 2;
+      const rowNo = invitesSheet.rowNumbers?.[i] ?? i + 2;
       const id = get(row, iCols.id);
       const label = id || `on row ${rowNo}`;
       if (!id) err("MISSING_FIELD", "Invitations", rowNo, `Invitation on row ${rowNo} has no invite ID.`);

@@ -123,10 +123,10 @@ function Live() {
 
   return (
     <div>
-      <p>Upload the Excel roster (sheets <em>Creators</em> and <em>Invitations</em>). Every creator is emailed only after the whole file passes validation. Needs the database and Gmail to be configured.</p>
+      <p>Upload the roster as Excel (sheets <em>Creators</em> and <em>Invitations</em>) or as one CSV with a row per invitation (<a href="/sample_roster.csv" download>sample CSV</a>). Every creator is emailed only after the whole file passes validation. Needs the database and Gmail to be configured.</p>
       <label className="file">
-        Roster (.xlsx){" "}
-        <input type="file" accept=".xlsx" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+        Roster (.xlsx or .csv){" "}
+        <input type="file" accept=".xlsx,.csv" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
       </label>
       <div className="row">
         <input aria-label="Run ID" placeholder="Open an existing run by ID" value={runId} onChange={(e) => setRunId(e.target.value.trim())} />

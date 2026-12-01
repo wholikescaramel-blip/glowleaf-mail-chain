@@ -1,0 +1,4 @@
+invite_id,creator_id,name,email,niche,standard_fee,max_fee,campaign,deliverables,post_deadline,manager_email
+INV-001,C001,Creator One,creator1@example.com,Skincare,10000,14000,Glow Serum Launch,1 Reel and 2 Stories,2026-12-15,manager@example.com
+INV-002,C002,Creator Two,creator2@example.com,Skincare,8000,11000,Glow Serum Launch,1 Reel,2026-12-15,manager@example.com
+INV-003,C003,Creator Three,creator3@example.com,Skincare,12000,16000,Glow Serum Launch,2 Stories,2026-12-15,manager@example.com

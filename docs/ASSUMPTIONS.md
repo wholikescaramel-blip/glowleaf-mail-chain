@@ -71,3 +71,11 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
 - Live tick: if Gemini is still unavailable the reply stays unprocessed and is retried with backoff (never guessed).
 - Test-mode `/api/run` only: if Gemini is still unavailable it labels with the offline keyword classifier, because
   that endpoint is one-shot and has no later tick. The state machine still makes every decision.
+
+## CSV roster
+- `POST /api/upload` (and the dashboard's Live tab) accept `.csv` as well as `.xlsx`. `POST /api/run` accepts a `csv` string.
+- A CSV is one table: one invitation per row with the creator's columns alongside
+  (`invite_id, creator_id, name, email, niche, standard_fee, max_fee, campaign, deliverables, post_deadline, manager_email`;
+  sample at `/sample_roster.csv`). It is split into the Creators and Invitations sheets before validation.
+- A creator repeated on several rows is treated as one creator only when every creator field matches; a conflicting repeat is
+  reported as `DUPLICATE_CREATOR_ID`. Error row numbers are CSV line numbers (header = line 1).

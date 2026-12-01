@@ -2,7 +2,7 @@ import { getDb } from "../../../lib/db/client";
 import { getTickDeps } from "../../../lib/deps";
 import { getMailProvider } from "../../../lib/mail";
 import { sendEmail } from "../../../lib/mail/send";
-import { parseWorkbook } from "../../../lib/roster/parse";
+import { parseUpload } from "../../../lib/roster/parse";
 import { validateRoster } from "../../../lib/roster/validate";
 import { startRun, tick } from "../../../lib/tick";
 import { validationRejection } from "../../../lib/templates";
@@ -14,7 +14,7 @@ export const maxDuration = 60;
 const fail = (status: number, code: string, message: string) =>
   Response.json({ ok: false, errors: [{ code, sheet: "request", row: null, message }] }, { status });
 
-/** Live flow: multipart .xlsx (field "file") -> validate everything -> start a run and send the invitations. */
+/** Live flow: multipart .xlsx or .csv (field "file") -> validate everything -> start a run and send the invitations. */
 export async function POST(req: Request) {
   let file: File;
   try {
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     return fail(400, "BAD_REQUEST", "Request must be multipart form data.");
   }
   try {
-    const parsed = parseWorkbook(new Uint8Array(await file.arrayBuffer()));
+    const parsed = await parseUpload(file);
     if (!parsed.ok) return fail(422, "UNREADABLE_FILE", parsed.message);
     const v = validateRoster(parsed.roster);
     if (!v.ok) {
