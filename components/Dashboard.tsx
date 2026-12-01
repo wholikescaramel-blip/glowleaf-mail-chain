@@ -5,6 +5,8 @@ import { fromDbResponse, fromRunResponse, type RunView } from "../lib/dashboard"
 import { demoCreators, demoInvitations, demoReplies, TRICKY, type DemoReply } from "../lib/demo";
 import { RunViewPanel } from "./RunViewPanel";
 
+type RecentRun = { id: string; status: string; createdAt: string; total: number; confirmed: number; escalated: number };
+
 type ApiError = { code: string; sheet?: string; row?: number | null; message: string };
 
 function Errors({ errors }: { errors: ApiError[] }) {
@@ -86,6 +88,34 @@ function Live() {
   const [view, setView] = useState<RunView | null>(null);
   const [errors, setErrors] = useState<ApiError[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recent, setRecent] = useState<RecentRun[]>([]);
+
+  const loadRecent = useCallback(async () => {
+    try {
+      const json = await (await fetch("/api/runs")).json();
+      if (json.ok) setRecent(json.runs);
+      return json.ok ? (json.runs as RecentRun[]) : [];
+    } catch { return []; }
+  }, []);
+
+  // On first load: reopen the run in the address (?run=...), else the last one viewed, else the newest run.
+  useEffect(() => {
+    (async () => {
+      const list = await loadRecent();
+      let wanted = new URLSearchParams(window.location.search).get("run") ?? "";
+      if (!wanted) { try { wanted = localStorage.getItem("glowleaf:lastRun") ?? ""; } catch { /* storage unavailable */ } }
+      setRunId(wanted || list[0]?.id || "");
+    })();
+  }, [loadRecent]);
+
+  // Remember the open run in the address and in this browser, so a refresh or a shared link reopens it.
+  useEffect(() => {
+    if (!runId) return;
+    try { localStorage.setItem("glowleaf:lastRun", runId); } catch { /* storage unavailable */ }
+    const url = new URL(window.location.href);
+    url.searchParams.set("run", runId);
+    window.history.replaceState(null, "", url);
+  }, [runId]);
 
   const load = useCallback(async (id: string) => {
     const res = await fetch(`/api/runs/${encodeURIComponent(id)}`);
@@ -114,7 +144,7 @@ function Live() {
       form.set("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: form });
       const json = await res.json();
-      if (json.ok) setRunId(json.runId);
+      if (json.ok) { setRunId(json.runId); loadRecent(); }
       else setErrors(json.errors ?? [{ code: "ERROR", message: "Upload failed." }]);
     } catch (e) {
       setErrors([{ code: "NETWORK", message: e instanceof Error ? e.message : "Upload failed." }]);
@@ -128,8 +158,21 @@ function Live() {
         Roster (.xlsx or .csv){" "}
         <input type="file" accept=".xlsx,.csv" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
       </label>
+      {recent.length > 0 && (
+        <fieldset>
+          <legend>Recent runs (saved in the database)</legend>
+          <div className="chips">
+            {recent.map((r) => (
+              <button key={r.id} aria-pressed={r.id === runId} className={r.id === runId ? "primary" : ""} onClick={() => setRunId(r.id)}>
+                {new Date(r.createdAt).toLocaleString()} · {r.total} inv · {r.status}
+                {r.confirmed ? ` · ${r.confirmed} confirmed` : ""}{r.escalated ? ` · ${r.escalated} escalated` : ""}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <div className="row">
-        <input aria-label="Run ID" placeholder="Open an existing run by ID" value={runId} onChange={(e) => setRunId(e.target.value.trim())} />
+        <input aria-label="Run ID" placeholder="Or open a run by ID" value={runId} onChange={(e) => setRunId(e.target.value.trim())} />
       </div>
       {errors && <Errors errors={errors} />}
       {view && <RunViewPanel view={view} />}
@@ -139,6 +182,9 @@ function Live() {
 
 export function Dashboard() {
   const [tab, setTab] = useState<"try" | "live">("try");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("run")) setTab("live");
+  }, []);
   return (
     <main>
       <h1>Glowleaf creator outreach</h1>
