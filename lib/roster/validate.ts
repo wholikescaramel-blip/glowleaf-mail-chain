@@ -131,17 +131,16 @@ export function validateRoster(roster: RawRoster): ValidationResult {
   };
   const creatorColsOk = creatorsSheet
     ? requireCols("Creators", cCols as ColumnMap<keyof typeof CREATOR_COLS>, {
-        id: "ID", name: "Name", email: "Email", niche: "Niche", standardFee: "Standard fee", maxFee: "Maximum approved fee",
-      })
+        id: "ID", name: "Name", email: "Email", standardFee: "Standard fee", maxFee: "Maximum approved fee",
+      } as Record<keyof typeof CREATOR_COLS, string>)
     : false;
   if (invitesSheet && invitesSheet.rows.every(isBlankRow)) {
     err("EMPTY_INVITATIONS", "Invitations", null, "The Invitations sheet has no invitations.");
   }
   const inviteColsOk = invitesSheet && !invitesSheet.rows.every(isBlankRow)
     ? requireCols("Invitations", iCols as ColumnMap<keyof typeof INVITE_COLS>, {
-        id: "Invite ID", creator: "Creator", campaign: "Campaign", product: "Product",
-        deliverables: "Deliverables", deadline: "Posting deadline", managerEmail: "Manager email",
-      })
+        id: "Invite ID", creator: "Creator", managerEmail: "Manager email",
+      } as Record<keyof typeof INVITE_COLS, string>)
     : false;
 
   const get = (row: Record<string, unknown>, col: string | undefined) => (col ? cellText(row[col]) : "");

@@ -18,6 +18,11 @@ export interface CreatorSlots {
 }
 
 const sign = "Warm regards,\nTeam Glowleaf";
+
+/** Optional roster columns may be blank: leave the line out rather than print an empty slot. */
+const line = (label: string, v: string) => (v.trim() ? [`${label}: ${v}`] : []);
+const about = (s: CreatorSlots) =>
+  [s.campaign && `our "${s.campaign}" campaign`, s.product && `for ${s.product}`].filter(Boolean).join(" ") || "our upcoming campaign";
 const subj = (id: string, rest: string) => `[${id}] ${rest}`;
 
 export function invite(s: CreatorSlots, fee: number): Rendered {
@@ -26,10 +31,10 @@ export function invite(s: CreatorSlots, fee: number): Rendered {
     body: [
       `Hi ${s.creatorName},`,
       "",
-      `We'd love to work with you on our "${s.campaign}" campaign for ${s.product}.`,
+      `We'd love to work with you on ${about(s)}.`,
       "",
-      `Deliverables: ${s.deliverables}`,
-      `Posting deadline: ${s.postingDeadline}`,
+      ...line("Deliverables", s.deliverables),
+      ...line("Posting deadline", s.postingDeadline),
       `Fee: ${formatFee(fee)}`,
       "",
       "If this works for you, just reply to this email and let us know.",
@@ -45,7 +50,7 @@ export function reminder(s: CreatorSlots, fee: number): Rendered {
     body: [
       `Hi ${s.creatorName},`,
       "",
-      `A quick reminder about our "${s.campaign}" invitation. The fee on offer is ${formatFee(fee)}.`,
+      `A quick reminder about ${about(s)}. The fee on offer is ${formatFee(fee)}.`,
       "Could you let us know if you'd like to go ahead?",
       "",
       sign,
@@ -100,9 +105,9 @@ export function dealConfirmed(s: CreatorSlots, fee: number): Rendered {
     body: [
       `Hi ${s.creatorName},`,
       "",
-      `Wonderful, it's confirmed. Fee: ${formatFee(fee)} for "${s.campaign}" (${s.product}).`,
-      `Deliverables: ${s.deliverables}`,
-      `Posting deadline: ${s.postingDeadline}`,
+      `Wonderful, it's confirmed. Fee: ${formatFee(fee)} for ${about(s)}.`,
+      ...line("Deliverables", s.deliverables),
+      ...line("Posting deadline", s.postingDeadline),
       "",
       sign,
     ].join("\n"),

@@ -10,8 +10,9 @@ Where the brief was ambiguous, the safest interpretation was chosen and is recor
   The manager rejection email is returned separately as `rejectionEmail`.
 
 ## Roster
-- Required columns: Creators = ID, Name, Email, Niche, Standard fee, Maximum approved fee.
-  Invitations = Invite ID, Creator, Campaign, Product, Deliverables, Posting deadline, Manager email.
+- Required columns: Creators = ID, Name, Email, Standard fee, Maximum approved fee.
+  Invitations = Invite ID, Creator, Manager email. Niche, Campaign, Product, Deliverables and Posting deadline are
+  optional (the reference sheet `Glowleaf_Input_Template.xlsx` has no Product column); a blank one is left out of the emails.
 - Header matching ignores case, spaces and punctuation, with aliases (`Invite ID`/`invite_id`/`InviteID`, ...).
 - Fees: any number >= 0 (negative or non-numeric rejected). Zero is allowed because the brief only rejects negatives.
 - Creator and invite IDs are matched case-insensitively; a creator with a bad email blocks the whole upload even if no
