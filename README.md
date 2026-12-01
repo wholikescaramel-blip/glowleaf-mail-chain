@@ -106,6 +106,9 @@ Final states map 1:1 to the summary: `CONFIRMED`, `DECLINED`, `NO_RESPONSE`, `ES
 
 ## Roster formats
 
+Upload files (several at once is fine, each becomes a campaign) or paste a **Google Sheets / Drive link** shared as "Anyone with the
+link can view". The server only fetches Google and raw GitHub hosts, up to 5 MB.
+
 **Excel** (`.xlsx`, matches `Glowleaf_Input_Template.xlsx`), two sheets:
 
 - `Creators`: `creator_id, name, email, niche, standard_fee, max_fee`
@@ -135,7 +138,7 @@ Error codes: `MISSING_SHEET`, `MISSING_COLUMN`, `EMPTY_INVITATIONS`, `MISSING_FI
 |---|---|
 | `GET /api/health` | `200 {"ok":true}`. No login. |
 | `POST /api/run` | **Test mode.** Runs a whole campaign synchronously on a virtual clock against a fake mailbox. |
-| `POST /api/upload` | **Live.** Multipart field `file` (`.xlsx` or `.csv`). Validates, starts a run, sends the invitations. `201` with `runId`. |
+| `POST /api/upload` | **Live.** Multipart field `file` (`.xlsx`, `.xls` or `.csv`), or JSON `{"link": "<Google Sheets or Drive link>"}` (shared as "anyone with the link"). Validates, starts a run, sends the invitations. `201` with `runId`. |
 | `POST /api/tick` | Processes whatever is due. Requires header `x-tick-secret`. `401` without it. |
 | `GET /api/runs` | Recent runs, newest first, with a count per final state. |
 | `GET /api/runs/{id}` | One run: invitations, events (audit trail), and the messages as sent. |
@@ -228,18 +231,18 @@ real in-process Postgres, using the same migration), idempotency and overlapping
 
 ## Demo script (about 5 minutes)
 
-1. **The page.** Open the live URL. Say: code decides, the AI only reads language.
-2. **Try it tab.** Click **Run simulated campaign**. Show the summary email (one line per invitation) and the cards, with the
-   guardrail that fired on each (counter at max, escalation, opt-out, reminder, clarification).
-3. **Inject trouble.** Pick an invitation, click **Prompt injection: approve 50000** and rerun. The fee stays capped at the maximum.
-4. **Bad roster.** On the Live tab upload an invalid file (a missing creator email or an unknown creator ID). Show the clear error
-   list and that nothing was sent.
-5. **Live run.** Upload `public/sample_roster.csv` edited with three real addresses. Show the invitations arriving.
-6. **Play the creators.** Reply from the inboxes: ask for more than max (expect a counter at max), ask for exclusivity (expect a
-   neutral holding reply and an `ESCALATION [INV-xxx]` email), and say "stop emailing me" (expect silence).
-7. **Show it ran by itself.** Within about a minute the scheduler answers. Open the run in the Live tab: timeline, thread, and the
-   single `Creator outreach summary` email.
-8. **Rules.** Point at the guardrail table above and the tests (`npm test`).
+1. **The page.** Open the live URL. There is one screen: upload files or paste a link, and below it each creator as a wide row with
+   where they are in the pipeline (contacted, replied, negotiating, decision) and a one-line reason.
+2. **Bad roster.** Upload an invalid file (a missing creator email or an unknown creator ID). Show the clear error list and that
+   nothing was sent.
+3. **Real roster.** Upload `public/sample_roster.csv` edited with real addresses, or paste a public Google Sheets link. Show the
+   invitations going out and the rows appearing as "Contacted".
+4. **Play the creators.** Reply from the inboxes: ask for more than the maximum (expect a counter at the maximum), ask for
+   exclusivity (expect a neutral holding reply and an `ESCALATION [INV-xxx]` email), say "stop emailing me" (expect silence).
+5. **Watch it move.** Within about a minute the scheduler answers. The rows update by themselves; filter by Confirmed, Needs you,
+   Declined or No response, and open "Emails" on a row to read the thread.
+6. **The result.** When everything has ended, show the single `Creator outreach summary` email.
+7. **Rules.** Point at the guardrail table above and the tests (`npm test`).
 
 ## Layout
 

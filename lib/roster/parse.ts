@@ -118,3 +118,12 @@ export async function parseUpload(file: { name: string; type?: string; arrayBuff
   const isCsv = /\.csv$/i.test(file.name) || /csv/i.test(file.type ?? "");
   return isCsv ? parseCsv(await file.text()) : parseWorkbook(new Uint8Array(await file.arrayBuffer()));
 }
+
+/** Raw bytes (e.g. fetched from a link): an Excel workbook (xlsx starts "PK", old xls starts D0 CF) or CSV text. */
+export function parseRosterBytes(bytes: Uint8Array, name = ""): ParseResult {
+  const isXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const isXls = bytes[0] === 0xd0 && bytes[1] === 0xcf;
+  if (isXlsx || isXls) return parseWorkbook(bytes);
+  void name;
+  return parseCsv(new TextDecoder().decode(bytes));
+}

@@ -95,7 +95,7 @@ HARD_DEADLINE_MIN=120
 
 ## 6. Code layout (what exists)
 ```
-app/page.tsx                 dashboard: "Try it" simulated campaign + "Live run" upload and polling
+app/page.tsx                 one screen: upload files or paste a Google Sheets/Drive link; one wide row per creator with a pipeline and a one-line reason
 app/api/health|run|upload|tick/route.ts, app/api/runs/[id]/route.ts
 components/Dashboard.tsx, RunViewPanel.tsx
 lib/fees.ts                  parse fee cells; extract amounts (12k, ₹12,000, Rs 12000, 12000/-, 1.5 lakh); guard amounts
@@ -103,7 +103,7 @@ lib/roster/parse.ts, validate.ts
 lib/machine/types.ts, transition.ts    PURE (invitation, event) -> { next, actions }
 lib/classify/schema.ts, verify.ts, gemini.ts, heuristic.ts, index.ts
 lib/mail/MailProvider.ts, fake.ts, gmail.ts, send.ts (the ONLY send path), match.ts, index.ts
-lib/outboundGuard.ts, templates.ts, summary.ts, timing.ts, actions.ts, campaign.ts, run.ts, tick.ts, deps.ts, dashboard.ts, demo.ts
+lib/outboundGuard.ts, templates.ts, summary.ts, timing.ts, actions.ts, campaign.ts, run.ts, tick.ts, deps.ts, dashboard.ts, roster/link.ts
 lib/adapters/runInput.ts     the one file that knows the grader request format
 lib/db/schema.ts, client.ts; drizzle/ (generated migration)
 tests/*.test.ts, tests/classify.eval.ts (live Gemini eval, `npm run eval`)

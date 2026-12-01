@@ -2,7 +2,8 @@ import { getDb } from "../../../lib/db/client";
 import { getTickDeps } from "../../../lib/deps";
 import { getMailProvider } from "../../../lib/mail";
 import { sendEmail } from "../../../lib/mail/send";
-import { parseUpload } from "../../../lib/roster/parse";
+import { fetchRosterLink } from "../../../lib/roster/link";
+import { parseRosterBytes, parseUpload } from "../../../lib/roster/parse";
 import { validateRoster } from "../../../lib/roster/validate";
 import { startRun, tick } from "../../../lib/tick";
 import { validationRejection } from "../../../lib/templates";
@@ -14,26 +15,39 @@ export const maxDuration = 60;
 const fail = (status: number, code: string, message: string) =>
   Response.json({ ok: false, errors: [{ code, sheet: "request", row: null, message }] }, { status });
 
-/** Live flow: multipart .xlsx or .csv (field "file") -> validate everything -> start a run and send the invitations. */
+/**
+ * Live flow: a roster file (multipart field "file": .xlsx, .xls or .csv) or a link (JSON {"link": "..."}) ->
+ * validate everything -> start a run and send the invitations.
+ */
 export async function POST(req: Request) {
-  let file: File;
+  let parsed: ReturnType<typeof parseRosterBytes>;
+  let fileName: string;
   try {
-    const form = await req.formData();
-    const f = form.get("file");
-    if (!(f instanceof File)) return fail(400, "BAD_REQUEST", 'Send the roster as multipart form data in a field named "file".');
-    file = f;
+    if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+      const body = (await req.json()) as { link?: unknown };
+      if (typeof body.link !== "string" || !body.link.trim()) return fail(400, "BAD_REQUEST", 'Send {"link": "<Google Sheets or Drive link>"}.');
+      const got = await fetchRosterLink(body.link);
+      if (!got.ok) return fail(422, "UNREADABLE_FILE", got.message);
+      parsed = parseRosterBytes(got.bytes, got.name);
+      fileName = got.name;
+    } else {
+      const form = await req.formData();
+      const f = form.get("file");
+      if (!(f instanceof File)) return fail(400, "BAD_REQUEST", 'Send a file in a form field named "file", or JSON with a "link".');
+      parsed = await parseUpload(f);
+      fileName = f.name;
+    }
   } catch {
-    return fail(400, "BAD_REQUEST", "Request must be multipart form data.");
+    return fail(400, "BAD_REQUEST", "Send a multipart file upload or a JSON body with a link.");
   }
   try {
-    const parsed = await parseUpload(file);
     if (!parsed.ok) return fail(422, "UNREADABLE_FILE", parsed.message);
     const v = validateRoster(parsed.roster);
     if (!v.ok) {
       // Nothing goes to any creator. Tell the manager if a valid address exists; otherwise the response is the notice.
       let notified = false;
       if (v.managerEmail) {
-        const m = validationRejection(file.name, v.errors);
+        const m = validationRejection(fileName, v.errors);
         try {
           await sendEmail({ provider: getMailProvider(), kind: "rejection", invitation: null, to: v.managerEmail, subject: m.subject, body: m.body });
           notified = true;
@@ -41,7 +55,7 @@ export async function POST(req: Request) {
       }
       return Response.json({ ok: false, errors: v.errors, managerNotified: notified }, { status: 422 });
     }
-    const runId = await startRun(getDb(), { invitations: v.invitations, fileName: file.name, timing: loadTimingConfig() });
+    const runId = await startRun(getDb(), { invitations: v.invitations, fileName, timing: loadTimingConfig() });
     const report = await tick(getTickDeps()); // sends the invitations now rather than waiting for the scheduler
     return Response.json({ ok: true, runId, invitations: v.invitations.length, report }, { status: 201 });
   } catch (e) {

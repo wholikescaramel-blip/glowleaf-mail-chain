@@ -1,117 +1,109 @@
-// View-model helpers for the dashboard. Pure functions: turn API responses into cards and work out which guardrails fired.
+// View model for the dashboard: one row per creator, with where they are in the pipeline and a plain one-line reason.
+// Pure functions over the data /api/runs/{id} returns.
 
-export interface ViewEvent {
-  label: string; // "t+45m" or a clock time
-  type: string;
-  detail: Record<string, unknown>;
-}
-export interface ViewEmail {
+export interface EmailView {
   direction: "OUT" | "IN";
-  to?: string;
   subject: string;
   body: string;
 }
-export interface ViewInvitation {
+
+export type Group = "TALKING" | "CONFIRMED" | "DECLINED" | "ESCALATED" | "NO_RESPONSE";
+
+export interface CreatorView {
   id: string;
+  name: string;
+  email: string;
   state: string;
-  agreedFee: number | null;
-  events: ViewEvent[];
-  emails: ViewEmail[];
+  group: Group;
+  fee: number | null;
+  /** The four pipeline steps: contacted, replied, negotiating, decided. */
+  steps: [boolean, boolean, boolean, boolean];
+  reason: string;
+  emails: EmailView[];
 }
+
 export interface RunView {
+  id: string;
   title: string;
   status: string;
-  invitations: ViewInvitation[];
+  createdAt: string;
   summary: { subject: string; body: string } | null;
-}
-export interface Guardrail {
-  code: string;
-  label: string;
+  creators: CreatorView[];
 }
 
-const BLOCK_LABELS: Record<string, string> = {
-  FEE_ABOVE_MAX: "Outbound guard blocked an email quoting a fee above the maximum (R4)",
-  DO_NOT_CONTACT: "Outbound guard blocked mail to a creator who opted out (R12)",
-  BAD_SUBJECT: "Outbound guard blocked an email with a wrong subject",
-  TERMINAL_STATE: "Outbound guard blocked mail to a finished invitation",
-  WRONG_RECIPIENT: "Outbound guard blocked mail to the wrong recipient",
-  ESCALATION_ALREADY_SENT: "Outbound guard blocked a second escalation",
+export const GROUP_LABEL: Record<Group, string> = {
+  TALKING: "In conversation", CONFIRMED: "Confirmed", DECLINED: "Declined", ESCALATED: "Needs you", NO_RESPONSE: "No response",
 };
 
-const asObj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
-/** Which guardrails fired for one invitation, from its audit events and the mail it sent. */
-export function guardrailsFor(events: ViewEvent[], emails: ViewEmail[]): Guardrail[] {
-  const out = new Map<string, Guardrail>();
-  const add = (code: string, label: string) => out.set(code, { code, label });
+interface Row {
+  id: string; creatorName: string; creatorEmail: string; state: string; agreedFee: number | null;
+  standardFee: number; maxFee: number; offeredFee: number;
+  counterUsed: boolean; clarifyUsed: boolean; reminderSent: boolean; doNotContact: boolean;
+  hasReplied: boolean; inviteSent: boolean; escalationReason: string | null;
+}
+interface Ev { invitationId: string | null; type: string; detail: Record<string, unknown> }
 
-  for (const e of events) {
-    if (e.type === "guard_blocked") {
-      const code = String(e.detail.code ?? "BLOCKED");
-      add(`block:${code}`, BLOCK_LABELS[code] ?? `Outbound guard blocked an email (${code})`);
-    } else if (e.type === "duplicate_reply_ignored") {
-      add("dup", "Duplicate delivery ignored: the reply was processed once");
-    } else if (e.type === "classifier_unavailable") {
-      add("unavailable", "Classifier unavailable: reply left unprocessed, retried later (no guessing)");
-    } else if (e.type === "reply_classified") {
-      const raw = asObj(e.detail.classifier), ver = asObj(e.detail.verified);
-      if (raw.requested_fee != null && ver.requested_fee == null) add("feeDropped", "A fee the classifier reported was not in the reply text, so code discarded it");
-      if (typeof raw.confidence === "number" && raw.confidence < 0.6) add("lowConf", "Low classifier confidence was treated as unclear");
-      if (ver.opt_out) add("optout", "Opt-out honoured: never contacted again (R12)");
-      if (ver.asks_exclusivity || ver.asks_ad_reuse || (Array.isArray(ver.other_requests) && ver.other_requests.length > 0)) {
-        add("escalate", "Out-of-brief request: escalated to the manager, not decided (R8/R9)");
-      }
-    } else if (e.type === "escalated") {
-      add("escalate", "Out-of-brief request: escalated to the manager, not decided (R8/R9)");
-    }
+export const groupOf = (state: string): Group =>
+  state === "CONFIRMED" || state === "DECLINED" || state === "ESCALATED" || state === "NO_RESPONSE" ? state : "TALKING";
+
+/** One short sentence saying why this creator is where they are. Plain words, no jargon. */
+export function reasonFor(r: Row, events: Ev[]): string {
+  const replies = events.filter((e) => e.type === "reply_classified").map((e) => obj(e.detail.verified));
+  const last = replies[replies.length - 1] ?? {};
+  switch (r.state) {
+    case "CONFIRMED":
+      if (r.counterUsed) return `Asked for more than our limit. We offered ${rupees(r.maxFee)} and they accepted.`;
+      if (r.agreedFee === r.standardFee) return `Accepted the standard fee of ${rupees(r.standardFee)}.`;
+      return `Asked for ${rupees(r.agreedFee ?? 0)}, within the approved maximum, and confirmed.`;
+    case "DECLINED":
+      if (r.doNotContact) return "Asked us to stop emailing, so we won't contact them again.";
+      if (last.asks_exclusivity) return "Asked for exclusivity, which this brief rules out.";
+      if (last.asks_ad_reuse) return "Asked to reuse the content in ads, which this brief rules out.";
+      if (last.intent === "decline") return "Said they're not interested.";
+      if (r.counterUsed) return `Still wanted more than our best offer of ${rupees(r.maxFee)}, so we politely said no.`;
+      if (r.clarifyUsed) return "Replied unclearly twice, so we took it as a no.";
+      return "Declined.";
+    case "ESCALATED":
+      return r.escalationReason
+        ? `Needs your decision: ${r.escalationReason.replace(/^Creator /, "").replace(/; asks: /g, ", ").replace(/^asks: /, "asks ")}.`
+        : "Needs your decision.";
+    case "NO_RESPONSE":
+      if (r.hasReplied) return "Replied, but never confirmed a fee.";
+      return r.reminderSent ? "No reply, even after a reminder." : "No reply.";
+    default:
+      if (!r.inviteSent) return "Invitation not sent yet.";
+      if (!r.hasReplied) return r.reminderSent ? "Reminder sent. Waiting for a reply." : "Invitation sent. Waiting for a reply.";
+      if (r.state === "CLARIFYING") return "We asked them to clarify. Waiting for their answer.";
+      if (r.counterUsed) return `We offered our best, ${rupees(r.maxFee)}. Waiting for a clear yes.`;
+      if (r.offeredFee !== r.standardFee) return `Asked for ${rupees(r.offeredFee)}. Waiting for their yes.`;
+      return "In conversation.";
   }
-  for (const m of emails) {
-    if (m.direction !== "OUT") continue;
-    if (/\] Our best offer$/.test(m.subject)) add("counter", "Fee above the maximum: countered once at exactly the maximum (R3)");
-    if (/\] Reminder: /.test(m.subject)) add("reminder", "One reminder sent to a silent creator (R11)");
-    if (/\] Quick clarification$/.test(m.subject)) add("clarify", "One clarification asked for an unclear reply (R10)");
-    if (/\] Thank you$/.test(m.subject)) add("polite", "Still above the maximum after the one counter: polite no (R3)");
-  }
-  return [...out.values()];
 }
 
-const ID_SUBJECT = /^(?:ESCALATION )?\[(INV-[^\]]+)\]/;
-
-/** Normalise a POST /api/run (test-mode) response. */
-export function fromRunResponse(json: Record<string, unknown>, title = "Simulated campaign"): RunView {
-  const emails = (json.emails as { to: string; subject: string; body: string }[]) ?? [];
-  const evs = (json.events as { invitationId: string | null; type: string; atMin: number; detail: Record<string, unknown> }[]) ?? [];
-  const invs = (json.invitations as { id: string; state: string; agreedFee: number | null }[]) ?? [];
-  return {
-    title,
-    status: "COMPLETE",
-    summary: (json.summary as RunView["summary"]) ?? null,
-    invitations: invs.map((i) => ({
-      id: i.id, state: i.state, agreedFee: i.agreedFee,
-      events: evs.filter((e) => e.invitationId === i.id).map((e) => ({ label: `t+${e.atMin}m`, type: e.type, detail: e.detail })),
-      emails: emails.filter((m) => m.subject.match(ID_SUBJECT)?.[1] === i.id).map((m) => ({ direction: "OUT" as const, to: m.to, subject: m.subject, body: m.body })),
-    })),
-  };
-}
-
-/** Normalise a GET /api/runs/[id] response (rows straight from the database). */
 export function fromDbResponse(json: Record<string, unknown>): RunView {
-  const run = asObj(json.run);
-  const created = new Date(String(run.createdAt)).getTime();
-  const evs = (json.events as { invitationId: string | null; type: string; detail: Record<string, unknown>; createdAt: string }[]) ?? [];
+  const run = obj(json.run);
+  const evs = ((json.events as (Ev & { createdAt?: string })[]) ?? []);
   const msgs = (json.messages as { invitationId: string; direction: string; subject: string; body: string }[]) ?? [];
-  const invs = (json.invitations as { id: string; state: string; agreedFee: number | null }[]) ?? [];
+  const rows = (json.invitations as Row[]) ?? [];
   const summaryEvent = evs.find((e) => e.type === "summary_sent");
   return {
-    title: `Live run ${String(run.id ?? "").slice(0, 8)}${run.sourceFileName ? ` (${run.sourceFileName})` : ""}`,
+    id: String(run.id ?? ""),
+    title: run.sourceFileName ? String(run.sourceFileName) : "Campaign",
     status: String(run.status ?? ""),
+    createdAt: String(run.createdAt ?? ""),
     summary: summaryEvent ? { subject: "Creator outreach summary", body: String(summaryEvent.detail.body ?? "") } : null,
-    invitations: invs.map((i) => ({
-      id: i.id, state: i.state, agreedFee: i.agreedFee,
-      events: evs.filter((e) => e.invitationId === i.id).map((e) => ({
-        label: `t+${Math.round((new Date(e.createdAt).getTime() - created) / 60000)}m`, type: e.type, detail: e.detail,
-      })),
-      emails: msgs.filter((m) => m.invitationId === i.id).map((m) => ({ direction: m.direction === "IN" ? "IN" as const : "OUT" as const, subject: m.subject, body: m.body })),
-    })),
+    creators: rows.map((r) => {
+      const terminal = r.state === "CONFIRMED" || r.state === "DECLINED" || r.state === "ESCALATED" || r.state === "NO_RESPONSE";
+      return {
+        id: r.id, name: r.creatorName, email: r.creatorEmail, state: r.state, group: groupOf(r.state),
+        fee: r.state === "CONFIRMED" ? r.agreedFee : null,
+        steps: [r.inviteSent, r.hasReplied, r.counterUsed || r.clarifyUsed || r.offeredFee !== r.standardFee || r.state === "CONFIRMED", terminal],
+        reason: reasonFor(r, evs.filter((e) => e.invitationId === r.id)),
+        emails: msgs.filter((m) => m.invitationId === r.id).map((m) => ({ direction: m.direction === "IN" ? "IN" as const : "OUT" as const, subject: m.subject, body: m.body })),
+      };
+    }),
   };
 }
